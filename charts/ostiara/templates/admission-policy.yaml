@@ -1,0 +1,62 @@
+{{- if .Values.enforce.enabled }}
+# Blocks every way into pods in the served namespaces except through the broker.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: ostiara-block-direct-access
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  paramKind: { apiVersion: v1, kind: ConfigMap }
+  matchConstraints:
+    resourceRules:
+      - { apiGroups: [""], apiVersions: ["v1"], operations: ["CONNECT"], resources: ["pods/exec", "pods/attach", "pods/portforward"] }
+      - { apiGroups: [""], apiVersions: ["v1"], operations: ["UPDATE"], resources: ["pods/ephemeralcontainers"] }
+  variables:
+    - name: user
+      expression: request.userInfo.username
+    - name: groups
+      expression: "has(request.userInfo.groups) ? request.userInfo.groups : []"
+    - name: exemptUsers
+      expression: "'exemptUsers' in params.data ? params.data.exemptUsers.split(',').map(s, s.trim()).filter(s, s != '') : []"
+    - name: exemptGroups
+      expression: "'exemptGroups' in params.data ? params.data.exemptGroups.split(',').map(s, s.trim()).filter(s, s != '') : []"
+  validations:
+    - expression: >-
+        variables.user == '{{ include "ostiara.brokerUser" . }}' ||
+        variables.user in variables.exemptUsers ||
+        variables.groups.exists(g, g in variables.exemptGroups)
+      messageExpression: >-
+        'direct ' + request.subResource + ' is blocked by ostiara for ' + variables.user +
+        ': use ostiara exec or ostiara port-forward, which need a teammate to approve'
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: ostiara-block-direct-access
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+spec:
+  policyName: ostiara-block-direct-access
+  validationActions: [{{ .Values.enforce.mode }}{{ if eq .Values.enforce.mode "Warn" }}, Audit{{ end }}]
+  paramRef:
+    name: ostiara-admission
+    namespace: {{ .Release.Namespace }}
+    parameterNotFoundAction: Deny
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values: {{ toJson .Values.namespaces }}
+---
+# Break-glass: who may still get in directly. Keep it empty.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ostiara-admission
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+data:
+  exemptUsers: {{ join "," .Values.enforce.breakGlass.users | quote }}
+  exemptGroups: {{ join "," .Values.enforce.breakGlass.groups | quote }}
+{{- end }}

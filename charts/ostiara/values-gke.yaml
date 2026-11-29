@@ -1,0 +1,5 @@
+# GKE: an internal passthrough load balancer in your VPC.
+service:
+  type: LoadBalancer
+  annotations:
+    networking.gke.io/load-balancer-type: "Internal"

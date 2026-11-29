@@ -1,0 +1,113 @@
+{{- if not .Values.namespaces }}{{ fail "set namespaces: the namespaces ostiara should serve, e.g. --set namespaces='{payments,orders}'" }}{{ end }}
+# Cluster-wide, the broker only checks tokens and asks Kubernetes who may do what.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ostiara-broker-auth
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["authentication.k8s.io"]
+    resources: ["tokenreviews"]
+    verbs: ["create"]
+  - apiGroups: ["authorization.k8s.io"]
+    resources: ["subjectaccessreviews"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ostiara-broker-auth
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: ostiara-broker-auth }
+subjects:
+  - { kind: ServiceAccount, name: ostiara-broker, namespace: {{ .Release.Namespace }} }
+---
+# Exec and port-forward rights, bound only in the served namespaces below.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ostiara-broker-exec
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["pods/exec", "pods/portforward"]
+    verbs: ["create", "get"]
+---
+# What developers get instead of exec: see pods and logs.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ostiara-developer
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "pods/log"]
+    verbs: ["get", "list", "watch"]
+---
+# Who may watch session recordings with ostiara replay (cluster admins already can).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ostiara-recordings-viewer
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["ostiara.io"]
+    resources: ["sessions/recording"]
+    verbs: ["get"]
+{{- range .Values.namespaces }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ostiara-broker
+  namespace: {{ . }}
+  labels: {{- include "ostiara.labels" $ | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: ostiara-broker-exec }
+subjects:
+  - { kind: ServiceAccount, name: ostiara-broker, namespace: {{ $.Release.Namespace }} }
+{{- if or $.Values.developers.users $.Values.developers.groups }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ostiara-developer
+  namespace: {{ . }}
+  labels: {{- include "ostiara.labels" $ | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: ostiara-developer }
+subjects:
+  {{- range $.Values.developers.users }}
+  - { apiGroup: rbac.authorization.k8s.io, kind: User, name: {{ . | quote }} }
+  {{- end }}
+  {{- range $.Values.developers.groups }}
+  - { apiGroup: rbac.authorization.k8s.io, kind: Group, name: {{ . | quote }} }
+  {{- end }}
+{{- end }}
+{{- end }}
+---
+# Anyone signed in to the cluster may read how to reach the broker (ostiara connect).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ostiara-connect
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["ostiara-connect"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["services"]
+    resourceNames: ["ostiara-broker"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ostiara-connect
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: ostiara-connect }
+subjects:
+  - { apiGroup: rbac.authorization.k8s.io, kind: Group, name: "system:authenticated" }

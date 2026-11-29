@@ -1,0 +1,15 @@
+ostiara {{ .Chart.AppVersion }} is installed in {{ .Release.Namespace }}, serving: {{ join ", " .Values.namespaces }}.
+{{- if .Values.enforce.enabled }}
+Direct exec, attach, port-forward and kubectl debug are {{ if eq .Values.enforce.mode "Deny" }}blocked{{ else }}reported (Warn mode){{ end }} there for everyone but the broker.
+{{- end }}
+
+Each person, once:
+{{- if eq .Values.service.type "ClusterIP" }}
+  # the broker isn't exposed outside the cluster; an admin can forward it:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/ostiara-broker 8443:{{ .Values.service.port }}
+{{- end }}
+  ostiara connect -n {{ .Release.Namespace }}
+  ostiara exec -n {{ first .Values.namespaces }} <pod>
+
+Check for ways around it, as an admin:
+  ostiara doctor

@@ -1,0 +1,49 @@
+{{- $ca := .Values.tls.caCert | b64enc }}
+{{- if eq .Values.tls.mode "generate" }}
+{{- $existing := lookup "v1" "Secret" .Release.Namespace "ostiara-broker-tls" }}
+{{- $crt := "" }}{{ $key := "" }}
+{{- if and $existing $existing.data }}
+{{- $crt = index $existing.data "tls.crt" }}{{ $key = index $existing.data "tls.key" }}{{ $ca = index $existing.data "ca.crt" }}
+{{- else }}
+{{- $caPair := genCA "ostiara broker CA" 3650 }}
+{{- $cert := genSignedCert "ostiara-broker" (list "127.0.0.1") (include "ostiara.dnsNames" . | fromJsonArray) 3650 $caPair }}
+{{- $crt = $cert.Cert | b64enc }}{{ $key = $cert.Key | b64enc }}{{ $ca = $caPair.Cert | b64enc }}
+{{- end }}
+# Generated once by Helm and kept across upgrades; delete it to rotate.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ostiara-broker-tls
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+type: kubernetes.io/tls
+data:
+  tls.crt: {{ $crt }}
+  tls.key: {{ $key }}
+  ca.crt: {{ $ca }}
+{{- else if eq .Values.tls.mode "cert-manager" }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: ostiara-broker
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+spec:
+  secretName: ostiara-broker-tls
+  dnsNames: {{ include "ostiara.dnsNames" . }}
+  issuerRef: {{- required "tls.issuerRef is required with tls.mode=cert-manager" .Values.tls.issuerRef | toYaml | nindent 4 }}
+{{- else if ne .Values.tls.mode "secret" }}
+{{- fail "tls.mode must be generate, secret or cert-manager" }}
+{{- end }}
+---
+# How clients reach the broker; public on purpose (see the ostiara-connect Role).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ostiara-connect
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+data:
+  url: {{ .Values.connect.url | quote }}
+  serverName: {{ printf "ostiara-broker.%s.svc" .Release.Namespace | quote }}
+  serviceType: {{ .Values.service.type | quote }}
+  ca.crt: {{ $ca | b64dec | quote }}

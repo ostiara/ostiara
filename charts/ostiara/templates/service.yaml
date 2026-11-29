@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: ostiara-broker
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+  {{- with .Values.service.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.service.type }}
+  selector: { app: ostiara-broker }
+  ports:
+    - { name: https, port: {{ .Values.service.port }}, targetPort: https }

@@ -1,0 +1,25 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $cidrs := .Values.networkPolicy.allowCIDRs }}
+{{- if and (not $cidrs) (eq .Values.service.type "LoadBalancer") }}
+{{- $cidrs = list "10.0.0.0/8" "172.16.0.0/12" "192.168.0.0/16" }}
+{{- end }}
+# Only labelled namespaces and the listed address ranges may reach the broker.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ostiara-broker
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app: ostiara-broker }
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { ostiara.io/broker-access: "true" }
+        {{- range $cidrs }}
+        - ipBlock: { cidr: {{ . }} }
+        {{- end }}
+      ports:
+        - { port: 8080, protocol: TCP }
+{{- end }}

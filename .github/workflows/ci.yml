@@ -25,3 +25,18 @@ jobs:
         run: go test -race ./...
       - name: build
         run: go build ./...
+
+  chart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+      - name: lint
+        run: helm lint charts/ostiara --set 'namespaces={demo}'
+      - name: render for kind, GKE and EKS
+        run: |
+          helm template t charts/ostiara --set 'namespaces={demo}' > /dev/null
+          helm template t charts/ostiara --set 'namespaces={demo}' -f charts/ostiara/values-gke.yaml > /dev/null
+          helm template t charts/ostiara --set 'namespaces={demo}' -f charts/ostiara/values-eks.yaml > /dev/null
+      - name: refuses an install without namespaces
+        run: "! helm template t charts/ostiara > /dev/null 2>&1"

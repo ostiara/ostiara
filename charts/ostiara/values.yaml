@@ -1,0 +1,81 @@
+# Namespaces ostiara serves: the broker may exec and port-forward there, and (with
+# enforce.enabled) nobody else can. Everything else in the cluster is left alone.
+namespaces: []
+
+image:
+  repository: ghcr.io/ostiara/ostiara
+  tag: "" # defaults to the chart's appVersion
+  digest: "" # e.g. sha256:...; when set, the image is pulled by digest
+  pullPolicy: IfNotPresent
+
+auth:
+  mode: tokenreview # header is for local development only and won't start in a cluster
+  # Only accept tokens issued for this audience. Leave empty for EKS, GKE and AKS logins,
+  # whose tokens are issued for the API server.
+  tokenAudience: ""
+
+# Who uses ostiara in the served namespaces: they get the ostiara-developer role (see pods
+# and logs, no exec). Leave empty to bind roles yourself.
+developers:
+  users: []
+  groups: []
+
+# Block direct exec, attach, port-forward and kubectl debug in the served namespaces.
+enforce:
+  enabled: true
+  mode: Deny # or Warn to see who would be blocked first
+  breakGlass:
+    users: []
+    groups: []
+
+tls:
+  # generate: a private CA and certificate made by Helm (kept across upgrades)
+  # secret: your own kubernetes.io/tls Secret, named in secretName (add caCert if it's private)
+  # cert-manager: a Certificate from issuerRef
+  mode: generate
+  secretName: ""
+  caCert: ""
+  issuerRef: {} # e.g. {name: my-issuer, kind: ClusterIssuer}
+  extraDNSNames: [] # e.g. the hostname your load balancer is reached by
+
+service:
+  # ClusterIP: reach the broker with kubectl port-forward (kind, trying it out).
+  # LoadBalancer: an internal load balancer; see values-gke.yaml and values-eks.yaml.
+  type: ClusterIP
+  port: 443
+  annotations: {}
+
+networkPolicy:
+  enabled: true
+  # Namespaces labelled ostiara.io/broker-access=true may always reach the broker.
+  # These address ranges may too; with a LoadBalancer and none listed, private ranges are used.
+  allowCIDRs: []
+
+recordings:
+  enabled: true
+  size: 5Gi
+  storageClass: ""
+  recordInput: false # keystrokes can include passwords typed at prompts that don't echo
+
+# Approval rules (policy.yaml format, see deploy/policy.yaml). Empty: one approval from
+# anyone but the requester.
+policy: {}
+
+# Predefined actions (actions.yaml format, see deploy/actions.yaml). Empty: ps, df, env.
+actions: {}
+
+notify:
+  existingSecret: "" # Secret with slack-webhook-url and/or teams-webhook-url
+  detail: full # or minimal
+
+audit:
+  keySecret: "" # Secret with key=...: signs every audit line (HMAC)
+
+# What `ostiara connect` tells clients. Empty: the load balancer's address, or
+# https://localhost:8443 for kubectl port-forward.
+connect:
+  url: ""
+
+resources:
+  requests: { cpu: 10m, memory: 32Mi }
+  limits: { memory: 128Mi }

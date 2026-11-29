@@ -1,0 +1,21 @@
+{{- if .Values.policy }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ostiara-policy
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+data:
+  policy.yaml: |
+    {{- toYaml .Values.policy | nindent 4 }}
+{{- end }}
+{{- if .Values.actions }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ostiara-actions
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+data:
+  actions.yaml: |
+    {{- toYaml .Values.actions | nindent 4 }}
+{{- end }}
