@@ -62,7 +62,9 @@ homebrew_casks:
       email: 110903886+IwunzeGE@users.noreply.github.com
     hooks:
       post:
-        # The binary isn't notarized by Apple yet; let macOS run it.
+        # The binary isn't notarized by Apple yet; let macOS run it. GoReleaser 2.19 deprecates
+        # `install` for `install_steps` (goreleaser.com/deprecations); it still works, so this
+        # moves over once the new form is checked on a Mac.
         install: |
           if OS.mac?
             system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/ostiara"]
