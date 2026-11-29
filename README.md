@@ -21,6 +21,14 @@ bob:   ostiara approve 2cd09933 ──► broker: approved (alice may connect on
 alice's CLI ⇄ WebSocket ⇄ broker ⇄ exec stream ⇄ container
 ```
 
+## Install
+```bash
+helm install ostiara oci://ghcr.io/ostiara/charts/ostiara -n ostiara-system --create-namespace \
+  --set 'namespaces={payments,orders}'          # add -f charts/ostiara/values-gke.yaml or -eks.yaml
+ostiara connect                                  # each person, once
+```
+See [docs/install.md](docs/install.md) for kind, GKE, EKS and AKS.
+
 ## Roadmap
 1. ✅ `exec` streams a shell into a pod, like `kubectl exec`.
 2. ✅ **Broker**: holds the only `pods/exec` permission; sessions need a teammate's
@@ -70,6 +78,8 @@ deploy/admission-policy.yaml  blocks direct pod access except through the broker
 deploy/recordings-viewer.yaml who may watch session recordings
 deploy/actions.yaml       the catalog of predefined actions
 deploy/policy.yaml        approval rules per namespace
+docs/install.md           installing with Helm on kind, GKE, EKS, AKS
+charts/ostiara/           the Helm chart (values-gke.yaml, values-eks.yaml for clouds)
 docs/audit.md             audit logs, `ostiara audit check`, break-glass
 deploy/dev-role.yaml      developer role: see pods and logs, no exec
 testdata/demo-pod.yaml    a busybox pod to practise against
