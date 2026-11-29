@@ -14,6 +14,8 @@ import (
 const usage = `ostiara - the doorkeeper for your Kubernetes pods
 
 Usage:
+  ostiara connect [-n ostiara-system] [-url URL]
+      Find the broker through your kubeconfig and remember how to reach it. Run once.
   ostiara exec [-n namespace] [-c container] [-reason text] POD [-- COMMAND...]
       Ask for access to a pod, wait for a teammate's approval, then connect.
   ostiara run [-n namespace] [-c container] POD ACTION
@@ -39,8 +41,9 @@ Usage:
       Flag every pod exec/attach/port-forward that no ostiara approval explains.
 
 Environment:
-  OSTIARA_BROKER   broker URL (default http://localhost:8080)
+  OSTIARA_BROKER   broker URL (default: what ostiara connect saved, else http://localhost:8080)
   OSTIARA_CA       PEM file with the CA that signed the broker's certificate
+  OSTIARA_TLS_SERVER_NAME  name to check the broker's certificate against, if not the URL's host
   OSTIARA_USER     who you are (default $USER). DEV ONLY: not authenticated yet.
 `
 
@@ -70,6 +73,8 @@ func run(args []string) error {
 	command, rest := args[0], args[1:]
 
 	switch command {
+	case "connect":
+		return runConnect(rest)
 	case "exec":
 		return runExec(rest)
 	case "port-forward":
@@ -101,21 +106,28 @@ func run(args []string) error {
 	}
 }
 
-// newClient builds a broker client from OSTIARA_BROKER, OSTIARA_CA, OSTIARA_USER and your kubeconfig token.
+// newClient builds a broker client from the environment (OSTIARA_BROKER, OSTIARA_CA,
+// OSTIARA_TLS_SERVER_NAME, OSTIARA_USER), falling back to what `ostiara connect` saved.
 func newClient() (*client.Client, error) {
-	broker := os.Getenv("OSTIARA_BROKER")
-	if broker == "" {
-		broker = "http://localhost:8080"
+	saved, err := client.LoadConfig()
+	if err != nil {
+		return nil, fmt.Errorf("reading ostiara config: %w", err)
 	}
-	user := os.Getenv("OSTIARA_USER")
-	if user == "" {
-		user = os.Getenv("USER")
-	}
+	broker := firstOf(os.Getenv("OSTIARA_BROKER"), saved.Broker, "http://localhost:8080")
+	user := firstOf(os.Getenv("OSTIARA_USER"), os.Getenv("USER"))
 	c := client.New(broker, user)
-	if ca := os.Getenv("OSTIARA_CA"); ca != "" {
-		if err := c.TrustCA(ca); err != nil {
+	switch {
+	case os.Getenv("OSTIARA_CA") != "":
+		if err := c.TrustCA(os.Getenv("OSTIARA_CA")); err != nil {
 			return nil, err
 		}
+	case saved.CA != "" && os.Getenv("OSTIARA_BROKER") == "":
+		if err := c.TrustCAPEM([]byte(saved.CA)); err != nil {
+			return nil, fmt.Errorf("saved broker CA: %w", err)
+		}
+	}
+	if name := firstOf(os.Getenv("OSTIARA_TLS_SERVER_NAME"), onlyIf(os.Getenv("OSTIARA_BROKER") == "", saved.ServerName)); name != "" {
+		c.ServerName(name)
 	}
 	token, err := kube.TokenSource("")
 	if err != nil {
@@ -124,4 +136,20 @@ func newClient() (*client.Client, error) {
 		c.Token = token
 	}
 	return c, nil
+}
+
+func firstOf(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func onlyIf(ok bool, v string) string {
+	if ok {
+		return v
+	}
+	return ""
 }
