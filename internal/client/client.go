@@ -47,15 +47,41 @@ func (c *Client) TrustCA(pemFile string) error {
 	if err != nil {
 		return fmt.Errorf("reading broker CA: %w", err)
 	}
+	if err := c.TrustCAPEM(data); err != nil {
+		return fmt.Errorf("%s: %w", pemFile, err)
+	}
+	return nil
+}
+
+// TrustCAPEM is TrustCA with the certificates themselves.
+func (c *Client) TrustCAPEM(data []byte) error {
 	pool := x509.NewCertPool()
 	if !pool.AppendCertsFromPEM(data) {
-		return fmt.Errorf("no PEM certificates found in %s", pemFile)
+		return errors.New("no PEM certificates found")
 	}
-	c.tls = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+	c.tlsConfig().RootCAs = pool
+	c.applyTLS()
+	return nil
+}
+
+// ServerName checks the broker's certificate against this name rather than the URL's host,
+// so a load balancer address that wasn't known when the certificate was made still works.
+func (c *Client) ServerName(name string) {
+	c.tlsConfig().ServerName = name
+	c.applyTLS()
+}
+
+func (c *Client) tlsConfig() *tls.Config {
+	if c.tls == nil {
+		c.tls = &tls.Config{MinVersion: tls.VersionTLS12}
+	}
+	return c.tls
+}
+
+func (c *Client) applyTLS() {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = c.tls.Clone() // net/http adds h2 to its copy; the WebSocket dialer must not see it
 	c.HTTP.Transport = transport
-	return nil
 }
 
 func (c *Client) CreateSession(ctx context.Context, req api.CreateSessionRequest) (api.Session, error) {

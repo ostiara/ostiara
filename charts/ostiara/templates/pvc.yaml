@@ -1,0 +1,17 @@
+{{- if .Values.recordings.enabled }}
+# Session recordings. Ship them somewhere the broker can't change for long-term keeping.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ostiara-recordings
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep # uninstalling ostiara doesn't delete the evidence
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- with .Values.recordings.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests: { storage: {{ .Values.recordings.size }} }
+{{- end }}

@@ -1,0 +1,84 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ostiara-broker
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+spec:
+  replicas: 1 # sessions live in memory: exactly one
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: ostiara-broker }
+  template:
+    metadata:
+      labels:
+        app: ostiara-broker
+        {{- include "ostiara.labels" . | nindent 8 }}
+      annotations:
+        # restart when the rules or catalog change in ways a reload wouldn't show
+        checksum/config: {{ printf "%v%v" .Values.policy .Values.actions | sha256sum | trunc 16 }}
+    spec:
+      serviceAccountName: ostiara-broker
+      securityContext:
+        fsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: broker
+          image: {{ include "ostiara.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - -addr=:8080
+            - -auth={{ .Values.auth.mode }}
+            {{- with .Values.auth.tokenAudience }}
+            - -token-audience={{ . }}
+            {{- end }}
+            - -tls-cert=/etc/ostiara/tls/tls.crt
+            - -tls-key=/etc/ostiara/tls/tls.key
+            {{- if .Values.recordings.enabled }}
+            - -recordings-dir=/var/lib/ostiara/recordings
+            {{- if .Values.recordings.recordInput }}
+            - -record-input
+            {{- end }}
+            {{- end }}
+            - -actions-file=/etc/ostiara/actions/actions.yaml
+            - -policy-file=/etc/ostiara/policy/policy.yaml
+            - -notify-detail={{ .Values.notify.detail }}
+          env:
+            {{- with .Values.notify.existingSecret }}
+            - name: OSTIARA_SLACK_WEBHOOK_URL
+              valueFrom: { secretKeyRef: { name: {{ . }}, key: slack-webhook-url, optional: true } }
+            - name: OSTIARA_TEAMS_WEBHOOK_URL
+              valueFrom: { secretKeyRef: { name: {{ . }}, key: teams-webhook-url, optional: true } }
+            {{- end }}
+            {{- with .Values.audit.keySecret }}
+            - name: OSTIARA_AUDIT_KEY
+              valueFrom: { secretKeyRef: { name: {{ . }}, key: key } }
+            {{- end }}
+          ports:
+            - { name: https, containerPort: 8080 }
+          readinessProbe:
+            httpGet: { path: /healthz, port: https, scheme: HTTPS }
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: tls, mountPath: /etc/ostiara/tls, readOnly: true }
+            - { name: actions, mountPath: /etc/ostiara/actions, readOnly: true }
+            - { name: policy, mountPath: /etc/ostiara/policy, readOnly: true }
+            {{- if .Values.recordings.enabled }}
+            - { name: recordings, mountPath: /var/lib/ostiara }
+            {{- end }}
+      volumes:
+        - name: tls
+          secret: { secretName: {{ include "ostiara.tlsSecret" . }} }
+        - name: actions
+          configMap: { name: ostiara-actions, optional: true }
+        - name: policy
+          configMap: { name: ostiara-policy, optional: true }
+        {{- if .Values.recordings.enabled }}
+        - name: recordings
+          persistentVolumeClaim: { claimName: ostiara-recordings }
+        {{- end }}

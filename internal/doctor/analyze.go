@@ -9,6 +9,8 @@ import (
 	admissionv1 "k8s.io/api/admissionregistration/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 )
 
 // Names ostiara's manifests use.
@@ -166,20 +168,17 @@ func enforcement(s Snapshot, r *Report) (bool, map[string]bool) {
 	}
 	r.Enforcement = append(r.Enforcement, Check{true, "Admission policy is installed and blocking"})
 
-	sel := binding.Spec.MatchResources
-	switch {
-	case sel == nil || sel.NamespaceSelector == nil:
-		for _, ns := range s.Namespaces {
-			protected[ns.Name] = true
+	selector := labels.Everything()
+	if sel := binding.Spec.MatchResources; sel != nil && sel.NamespaceSelector != nil {
+		var err error
+		if selector, err = metav1.LabelSelectorAsSelector(sel.NamespaceSelector); err != nil {
+			r.Enforcement = append(r.Enforcement, Check{false, "The policy binding's namespace selector is invalid: " + err.Error()})
+			return false, protected
 		}
-	case len(sel.NamespaceSelector.MatchExpressions) > 0:
-		r.Enforcement = append(r.Enforcement, Check{false, "The policy binding uses matchExpressions; doctor only understands matchLabels, so protected namespaces may be wrong"})
-		fallthrough
-	default:
-		for _, ns := range s.Namespaces {
-			if labelsMatch(ns.Labels, sel.NamespaceSelector.MatchLabels) {
-				protected[ns.Name] = true
-			}
+	}
+	for _, ns := range s.Namespaces {
+		if selector.Matches(labels.Set(ns.Labels)) {
+			protected[ns.Name] = true
 		}
 	}
 	names := keys(protected)
@@ -260,15 +259,6 @@ func platformNotes(providerIDs []string) []string {
 		}
 	}
 	return notes
-}
-
-func labelsMatch(have, want map[string]string) bool {
-	for k, v := range want {
-		if have[k] != v {
-			return false
-		}
-	}
-	return true
 }
 
 func keys(m map[string]bool) []string {

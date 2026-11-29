@@ -202,3 +202,15 @@ func TestLoad(t *testing.T) {
 		t.Fatalf("want 'not installed' reported:\n%s", checkText(r))
 	}
 }
+
+func TestNamespaceSelectedByName(t *testing.T) {
+	s := cluster()
+	s.PolicyBindings[0].Spec.MatchResources.NamespaceSelector = &metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{
+		{Key: "kubernetes.io/metadata.name", Operator: metav1.LabelSelectorOpIn, Values: []string{"staging"}},
+	}}
+	s.Namespaces[1].Labels = map[string]string{"kubernetes.io/metadata.name": "staging"}
+	r := Analyze(s)
+	if g, _ := find(r, PodAccess, "User bob"); g.Blocked != "yes" {
+		t.Fatalf("staging chosen by name: bob blocked=%q, want yes", g.Blocked)
+	}
+}
