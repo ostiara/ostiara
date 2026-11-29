@@ -3,6 +3,24 @@
 Two steps: an admin installs the broker with Helm once per cluster, then each person runs
 `ostiara connect` once. Kubernetes 1.30 or newer is needed for the admission policy.
 
+## 0. Get the CLI
+
+```bash
+brew install ostiara/tap/ostiara            # macOS and Linux
+go install github.com/ostiara/ostiara/cmd/ostiara@latest
+```
+
+Or download an archive for macOS, Linux or Windows (amd64, arm64) from
+[GitHub Releases](https://github.com/ostiara/ostiara/releases). To check one, verify the signed
+checksums, then the archive against them:
+
+```bash
+cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
+  --certificate-identity-regexp '^https://github.com/ostiara/ostiara/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+shasum -a 256 --ignore-missing -c checksums.txt
+```
+
 ## 1. Install the broker
 
 ```bash
