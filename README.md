@@ -23,7 +23,7 @@ alice's CLI ⇄ WebSocket ⇄ broker ⇄ exec stream ⇄ container
 
 ## Install
 ```bash
-brew install ostiara/tap/ostiara                 # the CLI (or download it from GitHub Releases)
+brew install ostiara/tap/ostiara                 # the CLI; .deb, .rpm and Windows downloads too
 helm install ostiara oci://ghcr.io/ostiara/charts/ostiara -n ostiara-system --create-namespace \
   --set 'namespaces={payments,orders}'          # add -f charts/ostiara/values-gke.yaml or -eks.yaml
 ostiara connect                                  # each person, once

@@ -5,14 +5,36 @@ Two steps: an admin installs the broker with Helm once per cluster, then each pe
 
 ## 0. Get the CLI
 
+Every release has builds for macOS, Linux and Windows, on amd64 and arm64.
+
+**macOS**
 ```bash
-brew install ostiara/tap/ostiara            # macOS and Linux
+brew install ostiara/tap/ostiara
+```
+
+**Linux**
+```bash
+# Debian, Ubuntu
+curl -sSLO https://github.com/ostiara/ostiara/releases/download/v0.1.0/ostiara_0.1.0_amd64.deb
+sudo apt install ./ostiara_0.1.0_amd64.deb
+# Fedora, RHEL, Amazon Linux
+sudo dnf install https://github.com/ostiara/ostiara/releases/download/v0.1.0/ostiara-0.1.0-1.x86_64.rpm
+# anything else
+curl -sSL https://github.com/ostiara/ostiara/releases/download/v0.1.0/ostiara_0.1.0_linux_amd64.tar.gz | tar xz ostiara
+sudo install ostiara /usr/local/bin/
+```
+On arm64, use `arm64` in the `.deb` and `.tar.gz` names and `aarch64` in the `.rpm` name.
+`brew install ostiara/tap/ostiara` works on Linux too, if you use Homebrew there.
+
+**Windows**: download `ostiara_<version>_windows_amd64.zip` from
+[GitHub Releases](https://github.com/ostiara/ostiara/releases) and put `ostiara.exe` on your PATH.
+
+**Anywhere with Go**
+```bash
 go install github.com/ostiara/ostiara/cmd/ostiara@latest
 ```
 
-Or download an archive for macOS, Linux or Windows (amd64, arm64) from
-[GitHub Releases](https://github.com/ostiara/ostiara/releases). To check one, verify the signed
-checksums, then the archive against them:
+To check a download, verify the signed checksums, then the file against them:
 
 ```bash
 cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \

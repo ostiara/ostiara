@@ -19,6 +19,21 @@ archives:
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files: [LICENSE, README.md]
 
+# Linux packages: sudo apt install ./ostiara_<v>_amd64.deb, or sudo dnf install ./ostiara-<v>.x86_64.rpm
+nfpms:
+  - package_name: ostiara
+    file_name_template: "{{ .ConventionalFileName }}"
+    vendor: ostiara
+    homepage: https://github.com/ostiara/ostiara
+    maintainer: ostiara <110903886+IwunzeGE@users.noreply.github.com>
+    description: Approval-gated kubectl exec and port-forward for Kubernetes
+    license: Apache-2.0
+    formats: [deb, rpm]
+    bindir: /usr/bin
+    contents:
+      - src: LICENSE
+        dst: /usr/share/doc/ostiara/LICENSE
+
 checksum:
   name_template: checksums.txt
 
