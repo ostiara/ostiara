@@ -29,6 +29,7 @@ Usage:
   ostiara approve SESSION_ID
   ostiara deny SESSION_ID
       Decide on a teammate's request. You can't decide on your own.
+  ostiara version
   ostiara broker [-addr :8080] [-kubeconfig path] [-tls-cert file -tls-key file] [-audit-log path] [-recordings-dir dir]
       Run the broker service (the only thing allowed to exec into pods).
   ostiara replay [-speed 1] [-o file] SESSION_ID|FILE.cast
@@ -46,6 +47,9 @@ Environment:
   OSTIARA_TLS_SERVER_NAME  name to check the broker's certificate against, if not the URL's host
   OSTIARA_USER     who you are (default $USER). DEV ONLY: not authenticated yet.
 `
+
+// version is set at build time by the release (-ldflags "-X main.version=...").
+var version = "dev"
 
 // exitCode passes the remote command's exit code through to our own exit.
 type exitCode int
@@ -97,6 +101,9 @@ func run(args []string) error {
 		return runDoctor(rest)
 	case "replay":
 		return runReplay(rest)
+	case "version", "--version":
+		fmt.Println("ostiara", version)
+		return nil
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 		return nil

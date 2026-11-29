@@ -1,0 +1,54 @@
+# CLI downloads for every v* tag: built by .github/workflows/release.yml.
+version: 2
+project_name: ostiara
+
+builds:
+  - main: ./cmd/ostiara
+    binary: ostiara
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: ["-s -w -X main.version={{ .Version }}"]
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+
+archives:
+  - formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files: [LICENSE, README.md]
+
+checksum:
+  name_template: checksums.txt
+
+# Keyless signature of the checksums, so every archive can be checked with cosign.
+signs:
+  - cmd: cosign
+    signature: "${artifact}.sigstore.json"
+    args: ["sign-blob", "--bundle=${signature}", "${artifact}", "--yes"]
+    artifacts: checksum
+
+release:
+  mode: append # keep the notes written when the release was created
+
+homebrew_casks:
+  - name: ostiara
+    repository:
+      owner: ostiara
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+    skip_upload: '{{ if not (index .Env "HOMEBREW_TAP_GITHUB_TOKEN") }}true{{ end }}'
+    homepage: https://github.com/ostiara/ostiara
+    description: Approval-gated kubectl exec and port-forward for Kubernetes
+    license: Apache-2.0
+    commit_author:
+      name: IwunzeGE
+      email: 110903886+IwunzeGE@users.noreply.github.com
+    hooks:
+      post:
+        # The binary isn't notarized by Apple yet; let macOS run it.
+        install: |
+          if OS.mac?
+            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/ostiara"]
+          end
