@@ -9,8 +9,8 @@
 
 <p align="center"><em>The doorkeeper for your Kubernetes pods.</em></p>
 
-Gated, approval-based access to Kubernetes pods: an open-source alternative to `kubectl exec`.
-Nobody gets a shell until a teammate lets them in.
+Gated, approval-based access to Kubernetes pods: an open-source alternative to `kubectl exec`
+and `kubectl port-forward`. Nobody gets a shell or a port until a teammate lets them in.
 
 > **Why the name?** An *ostiarius* (English: *ostiary*) was the doorkeeper who decided
 > who could enter. ostiara does the same for your pods.
@@ -29,6 +29,12 @@ helm install ostiara oci://ghcr.io/ostiara/charts/ostiara -n ostiara-system --cr
 ostiara connect                                  # each person, once
 ```
 See [docs/install.md](docs/install.md) for kind, GKE, EKS and AKS.
+
+## Status
+ostiara is early (v0.1.0). It's tested end to end on kind; GKE, EKS and AKS are documented
+but not yet tested on live clusters, and Teams notifications are untested. Sessions are kept
+in memory, so run a single broker replica. Found a way around it? Please report it privately,
+see [SECURITY.md](SECURITY.md).
 
 ## Roadmap
 1. ✅ `exec` streams a shell into a pod, like `kubectl exec`.
