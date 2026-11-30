@@ -23,6 +23,7 @@ alice's CLI ⇄ WebSocket ⇄ broker ⇄ exec stream ⇄ container
 
 ## Install
 ```bash
+brew install ostiara/tap/ostiara                 # the CLI; .deb, .rpm and Windows downloads too
 helm install ostiara oci://ghcr.io/ostiara/charts/ostiara -n ostiara-system --create-namespace \
   --set 'namespaces={payments,orders}'          # add -f charts/ostiara/values-gke.yaml or -eks.yaml
 ostiara connect                                  # each person, once
@@ -79,6 +80,7 @@ deploy/recordings-viewer.yaml who may watch session recordings
 deploy/actions.yaml       the catalog of predefined actions
 deploy/policy.yaml        approval rules per namespace
 docs/install.md           installing with Helm on kind, GKE, EKS, AKS
+docs/releasing.md         how releases are built, signed and published
 charts/ostiara/           the Helm chart (values-gke.yaml, values-eks.yaml for clouds)
 docs/audit.md             audit logs, `ostiara audit check`, break-glass
 deploy/dev-role.yaml      developer role: see pods and logs, no exec
@@ -249,7 +251,8 @@ kubectl label namespace <namespace> ostiara.io/broker-access=true
 ```
 
 ## Images and signatures
-Pushing a `v*` tag runs `.github/workflows/release.yml`: it builds `linux/amd64` and
+Pushing a `v*` tag runs `.github/workflows/release.yml`: it publishes the CLI downloads
+(checksums signed), the Homebrew cask, the Helm chart (signed), and builds `linux/amd64` and
 `linux/arm64` images, pushes them to `ghcr.io/ostiara/ostiara` with an SBOM and build
 provenance, and signs them with cosign using GitHub's OIDC identity (no keys to leak).
 Check an image before you run it, and deploy it by digest:

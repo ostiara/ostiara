@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/signal"
-	"syscall"
 
 	"golang.org/x/term"
 
@@ -69,18 +67,19 @@ func forwardStdin(conn *wire.Conn) {
 	}
 }
 
-// forwardResizes sends the window size now and on every SIGWINCH (macOS/Linux only).
+// forwardResizes sends the window size now and whenever it changes.
 func forwardResizes(ctx context.Context, conn *wire.Conn, fd int) {
-	resized := make(chan os.Signal, 1)
-	signal.Notify(resized, syscall.SIGWINCH)
-	defer signal.Stop(resized)
-
+	changed := resizeEvents(ctx)
+	var last wire.Resize
 	for {
 		if width, height, err := term.GetSize(fd); err == nil {
-			_ = conn.SendJSON(wire.ChanResize, wire.Resize{Width: uint16(width), Height: uint16(height)})
+			if size := (wire.Resize{Width: uint16(width), Height: uint16(height)}); size != last {
+				_ = conn.SendJSON(wire.ChanResize, size)
+				last = size
+			}
 		}
 		select {
-		case <-resized:
+		case <-changed:
 		case <-ctx.Done():
 			return
 		}

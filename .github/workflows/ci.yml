@@ -40,3 +40,26 @@ jobs:
           helm template t charts/ostiara --set 'namespaces={demo}' -f charts/ostiara/values-eks.yaml > /dev/null
       - name: refuses an install without namespaces
         run: "! helm template t charts/ostiara > /dev/null 2>&1"
+
+  release-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: check the GoReleaser config and build every download, publishing nothing
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: v2.20.3
+          args: release --snapshot --clean --skip=sign,publish
+      - name: every kind of download docs/install.md names was built
+        run: |
+          ls dist/
+          for pattern in '_amd64.deb' '_arm64.deb' '.x86_64.rpm' '.aarch64.rpm' \
+                         '_linux_amd64.tar.gz' '_linux_arm64.tar.gz' '_darwin_arm64.tar.gz' '_windows_amd64.zip'; do
+            compgen -G "dist/*${pattern}" > /dev/null || { echo "missing a *${pattern} download"; exit 1; }
+          done
+          test -f dist/checksums.txt
