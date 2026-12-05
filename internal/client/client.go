@@ -71,6 +71,17 @@ func (c *Client) ServerName(name string) {
 	c.applyTLS()
 }
 
+// unreachable explains a failed connection, with what to do when the broker's certificate isn't trusted.
+func (c *Client) unreachable(err error) error {
+	var verify *tls.CertificateVerificationError
+	if errors.As(err, &verify) {
+		return fmt.Errorf("can't reach the broker at %s: its certificate isn't trusted (%w).\n"+
+			"   Run ostiara connect, adding -url %s if you reach the broker this way (e.g. kubectl port-forward),\n"+
+			"   or set OSTIARA_CA to the broker's CA file and OSTIARA_TLS_SERVER_NAME to a name on its certificate", c.BaseURL, verify, c.BaseURL)
+	}
+	return fmt.Errorf("can't reach the broker at %s: %w", c.BaseURL, err)
+}
+
 func (c *Client) tlsConfig() *tls.Config {
 	if c.tls == nil {
 		c.tls = &tls.Config{MinVersion: tls.VersionTLS12}
@@ -108,7 +119,7 @@ func (c *Client) Recording(ctx context.Context, id string) (io.ReadCloser, error
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("can't reach the broker at %s: %w", c.BaseURL, err)
+		return nil, c.unreachable(err)
 	}
 	if resp.StatusCode >= 300 {
 		defer resp.Body.Close()
@@ -183,7 +194,7 @@ func (c *Client) dialSession(ctx context.Context, id, action string) (*websocket
 				return nil, errors.New(msg)
 			}
 		}
-		return nil, fmt.Errorf("connecting to session: %w", err)
+		return nil, fmt.Errorf("connecting to session: %w", c.unreachable(err))
 	}
 	return ws, nil
 }
@@ -221,7 +232,7 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return fmt.Errorf("can't reach the broker at %s: %w", c.BaseURL, err)
+		return c.unreachable(err)
 	}
 	defer resp.Body.Close()
 
