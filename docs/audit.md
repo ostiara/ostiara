@@ -54,7 +54,31 @@ kubectl -n ostiara-system rollout restart deploy/ostiara-broker
 OSTIARA_AUDIT_KEY=... ostiara audit verify ostiara-audit.log
 ```
 
-A cut-off end can't be seen from one file alone: compare the last `seq` with your shipped copy.
+**Checkpoints anchor the log outside the broker.** A key protects against whoever can only
+edit the stored log, but the broker holds the key, so whoever controls the broker could rewrite
+lines it hasn't shipped yet, or cut off the end. So every minute (and when it shuts down), if
+new lines were written, the broker publishes the log's head: a dry-run create of a Lease named
+`ostiara-ckpt-<chain>-<seq>-<hash>`. Nothing is stored in the cluster, but the API server's
+audit log records the name, and the broker can't change that log. Give `verify` that log too:
+
+```bash
+ostiara audit verify -k8s k8s-audit.log ostiara-audit.log
+# ✅ chain 3f9a1c2b7d0e: seq 1 to 214, intact, checkpointed up to seq 210
+```
+
+It then also reports a line that doesn't match its checkpoint (the log was rewritten, even by
+someone with the key), a log that ends before the last checkpoint, and a broker run that's
+missing from the time the log covers. Runs from before or after that time, such as an earlier
+broker pod, are only listed. Export the Kubernetes audit log first and the ostiara log second,
+so every checkpoint is for a line the ostiara log already has. `-k8s` reads the same formats as `audit check` (kind, GKE, EKS). What it
+can't catch: someone who controls the broker writing false lines from then on (`audit check`
+compares those with what Kubernetes saw), and lines after the last checkpoint.
+
+This needs `create` on leases in the broker's namespace (the chart and `deploy/broker.yaml`
+grant only that), and your API audit policy must record those creates: see the lease rule in
+`deploy/audit-policy.yaml`. GKE's and EKS's policies record writes (on EKS, once audit logging
+is turned on); checkpoints have so far been tested on kind. Change the interval with
+`-audit-checkpoint-interval` (chart: `audit.checkpointInterval`); `0` turns checkpoints off.
 
 ## 2. The Kubernetes audit log
 
