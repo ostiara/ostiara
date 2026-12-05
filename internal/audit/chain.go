@@ -10,6 +10,9 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"maps"
+	"slices"
+	"time"
 )
 
 // A line is {"hash":"<64 hex>",<the event's JSON without its opening brace>. The hash covers
@@ -54,18 +57,35 @@ type ChainReport struct {
 	Chain    string
 	First    int64 // first seq seen
 	Last     int64
+	Anchored int64 // highest seq that matched a published checkpoint; 0 if none
 	Problems []string
+
+	// Elsewhere: the run isn't in this log at all, but published checkpoints outside the time
+	// the log covers, e.g. an earlier broker pod. Not a problem by itself.
+	Elsewhere   bool
+	PublishedAt time.Time
 }
 
 // Verify checks every ostiara audit line in r: each hash matches its event, each line points
 // at the one before, and no line is missing. Other lines (e.g. operational logs) are skipped.
-func Verify(r io.Reader, key []byte) ([]ChainReport, error) {
+// Each checkpoint must match the line it names, which catches rewrites by whoever holds the key,
+// and lines cut off the end.
+func Verify(r io.Reader, key []byte, checkpoints []Checkpoint) ([]ChainReport, error) {
+	want := map[string]map[int64][]Checkpoint{} // chain -> seq -> checkpoints naming it
+	for _, cp := range checkpoints {
+		if want[cp.Chain] == nil {
+			want[cp.Chain] = map[int64][]Checkpoint{}
+		}
+		want[cp.Chain][cp.Seq] = append(want[cp.Chain][cp.Seq], cp)
+	}
+
 	type state struct {
 		report *ChainReport
 		prev   string
 	}
 	chains := map[string]*state{}
 	var order []string
+	var from, to time.Time // the time this log covers
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64<<10), 4<<20)
 	n := 0
@@ -86,6 +106,12 @@ func Verify(r io.Reader, key []byte) ([]ChainReport, error) {
 			st.report.Problems = append(st.report.Problems, fmt.Sprintf("line %d: audit event without a valid hash", n))
 			continue
 		}
+		if from.IsZero() || e.Time.Before(from) {
+			from = e.Time
+		}
+		if e.Time.After(to) {
+			to = e.Time
+		}
 		st := chains[e.Chain]
 		if st == nil {
 			st = &state{report: &ChainReport{Chain: e.Chain, First: e.Seq}}
@@ -104,11 +130,56 @@ func Verify(r io.Reader, key []byte) ([]ChainReport, error) {
 		if !hmac.Equal([]byte(digest(key, body)), []byte(sum)) {
 			st.report.Problems = append(st.report.Problems, fmt.Sprintf("line %d (seq %d): content was changed (hash doesn't match)", n, e.Seq))
 		}
+		for _, cp := range want[e.Chain][e.Seq] {
+			if cp.Hash != sum {
+				st.report.Problems = append(st.report.Problems, fmt.Sprintf("line %d (seq %d): doesn't match the checkpoint published %s: the log was rewritten", n, e.Seq, stamp(cp.Time)))
+			} else if e.Seq > st.report.Anchored {
+				st.report.Anchored = e.Seq
+			}
+		}
+		delete(want[e.Chain], e.Seq)
 		st.report.Last, st.prev = e.Seq, sum
+	}
+	if err := sc.Err(); err != nil {
+		return nil, err
+	}
+	// Checkpoints past the log's last line: cut off the end, or a whole run missing. Gaps
+	// earlier in a chain are already reported by the seq check.
+	for _, chain := range slices.Sorted(maps.Keys(want)) {
+		seqs, st := want[chain], chains[chain]
+		var latest Checkpoint
+		for _, cps := range seqs {
+			for _, cp := range cps {
+				if cp.Seq > latest.Seq && (st == nil || cp.Seq > st.report.Last) {
+					latest = cp
+				}
+			}
+		}
+		if latest.Seq == 0 {
+			continue
+		}
+		if st == nil {
+			st = &state{report: &ChainReport{Chain: chain, Last: latest.Seq, PublishedAt: latest.Time}}
+			chains[chain], order = st, append(order, chain)
+			if latest.Time.Before(from) || latest.Time.After(to) {
+				st.report.Elsewhere = true
+				continue
+			}
+			st.report.Problems = append(st.report.Problems, fmt.Sprintf("not in this log, but its seq %d was published %s, within the time this log covers: the whole run was removed", latest.Seq, stamp(latest.Time)))
+			continue
+		}
+		st.report.Problems = append(st.report.Problems, fmt.Sprintf("the log ends at seq %d, but seq %d was published %s: lines are missing from the end (or this log was exported before the Kubernetes one)", st.report.Last, latest.Seq, stamp(latest.Time)))
 	}
 	out := make([]ChainReport, 0, len(order))
 	for _, c := range order {
 		out = append(out, *chains[c].report)
 	}
-	return out, sc.Err()
+	return out, nil
+}
+
+func stamp(t time.Time) string {
+	if t.IsZero() {
+		return "to the Kubernetes audit log"
+	}
+	return "at " + t.UTC().Format(time.RFC3339)
 }

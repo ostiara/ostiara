@@ -36,6 +36,7 @@ type CheckOptions struct {
 // k8sEvent is the part of an audit.k8s.io/v1 Event that Check reads.
 type k8sEvent struct {
 	AuditID   string
+	Verb      string
 	User      struct{ Username string }
 	ObjectRef *struct {
 		Resource, Subresource, Namespace, Name string

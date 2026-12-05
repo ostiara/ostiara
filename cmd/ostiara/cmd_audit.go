@@ -26,23 +26,43 @@ func runAudit(args []string) error {
 	case len(args) > 0 && args[0] == "verify":
 		return runAuditVerify(args[1:], os.Stdout)
 	}
-	return errors.New("usage: ostiara audit check -k8s FILE -ostiara FILE | ostiara audit verify FILE")
+	return errors.New("usage: ostiara audit check -k8s FILE -ostiara FILE | ostiara audit verify [-k8s FILE] FILE")
 }
 
 var errTampered = errors.New("the audit log's chain is broken")
 
-// runAuditVerify checks the hash chain of an ostiara audit log. Set OSTIARA_AUDIT_KEY if the
-// broker signs its log.
+const defaultBrokerUser = "system:serviceaccount:ostiara-system:ostiara-broker"
+
+// runAuditVerify checks the hash chain of an ostiara audit log, and with -k8s the checkpoints the
+// broker published to the Kubernetes audit log. Set OSTIARA_AUDIT_KEY if the broker signs its log.
 func runAuditVerify(args []string, out io.Writer) error {
-	if len(args) != 1 {
-		return errors.New("usage: ostiara audit verify FILE   (OSTIARA_AUDIT_KEY if the broker signs its log)")
+	fs := flag.NewFlagSet("audit verify", flag.ContinueOnError)
+	k8sPath := fs.String("k8s", "", "Kubernetes API audit log holding the broker's checkpoints (raw, GKE or EKS export)")
+	brokerUser := fs.String("broker-user", defaultBrokerUser, "the broker's Kubernetes username")
+	if err := fs.Parse(args); err != nil {
+		return err
 	}
-	f, err := os.Open(args[0])
+	if fs.NArg() != 1 {
+		return errors.New("usage: ostiara audit verify [-k8s FILE] FILE   (OSTIARA_AUDIT_KEY if the broker signs its log)")
+	}
+	var checkpoints []audit.Checkpoint
+	if *k8sPath != "" {
+		k8sLog, err := os.Open(*k8sPath)
+		if err != nil {
+			return err
+		}
+		checkpoints, err = audit.Checkpoints(k8sLog, *brokerUser)
+		k8sLog.Close()
+		if err != nil {
+			return err
+		}
+	}
+	f, err := os.Open(fs.Arg(0))
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	chains, err := audit.Verify(f, []byte(os.Getenv("OSTIARA_AUDIT_KEY")))
+	chains, err := audit.Verify(f, []byte(os.Getenv("OSTIARA_AUDIT_KEY")), checkpoints)
 	if err != nil {
 		return err
 	}
@@ -51,17 +71,35 @@ func runAuditVerify(args []string, out io.Writer) error {
 	}
 	broken := false
 	for _, c := range chains {
+		if c.Elsewhere {
+			fmt.Fprintf(out, "ℹ️  chain %s: not in this log; another broker run, checkpointed up to seq %d at %s\n", c.Chain, c.Last, c.PublishedAt.UTC().Format(time.RFC3339))
+			continue
+		}
+		anchor := ""
+		switch {
+		case *k8sPath == "":
+		case c.Anchored == 0:
+			anchor = ", no checkpoint found"
+		case c.Anchored == c.Last:
+			anchor = ", checkpointed to the end"
+		default:
+			anchor = fmt.Sprintf(", checkpointed up to seq %d", c.Anchored)
+		}
 		if len(c.Problems) == 0 {
-			fmt.Fprintf(out, "✅ chain %s: seq %d to %d, intact\n", c.Chain, c.First, c.Last)
+			fmt.Fprintf(out, "✅ chain %s: seq %d to %d, intact%s\n", c.Chain, c.First, c.Last, anchor)
 			continue
 		}
 		broken = true
-		fmt.Fprintf(out, "⚠️  chain %s: seq %d to %d, %d problem(s)\n", c.Chain, c.First, c.Last, len(c.Problems))
+		fmt.Fprintf(out, "⚠️  chain %s: seq %d to %d, %d problem(s)%s\n", c.Chain, c.First, c.Last, len(c.Problems), anchor)
 		for _, p := range c.Problems {
 			fmt.Fprintf(out, "     %s\n", p)
 		}
 	}
-	fmt.Fprintln(out, "Each chain is one broker run. A cut-off end can't be seen from the file alone: compare the last seq with your shipped copy.")
+	if *k8sPath == "" {
+		fmt.Fprintln(out, "Each chain is one broker run. Pass -k8s with the Kubernetes audit log to check the broker's checkpoints, which also catch a cut-off end and rewrites by whoever holds the key.")
+	} else {
+		fmt.Fprintln(out, "Each chain is one broker run. Lines after a chain's last checkpoint are only as safe as where the log is stored.")
+	}
 	if broken {
 		return errTampered
 	}
@@ -74,7 +112,7 @@ func runAuditCheck(args []string, out io.Writer) error {
 	ostiaraPath := fs.String("ostiara", "", "ostiara broker audit log (JSON lines, e.g. kubectl logs of the broker)")
 	window := fs.Duration("window", 10*time.Second, "max gap between an approved attach and its exec")
 	notifyChat := fs.Bool("notify", false, "also post a summary of the findings to Slack/Teams (OSTIARA_SLACK_WEBHOOK_URL, OSTIARA_TEAMS_WEBHOOK_URL)")
-	brokerUser := fs.String("broker-user", "system:serviceaccount:ostiara-system:ostiara-broker", "the broker's Kubernetes username")
+	brokerUser := fs.String("broker-user", defaultBrokerUser, "the broker's Kubernetes username")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
