@@ -46,6 +46,7 @@ Environment:
   OSTIARA_CA       PEM file with the CA that signed the broker's certificate
   OSTIARA_TLS_SERVER_NAME  name to check the broker's certificate against, if not the URL's host
   OSTIARA_USER     who you are (default $USER). DEV ONLY: not authenticated yet.
+  OSTIARA_NO_INTRO set to skip the animated intro on help and version
 `
 
 // version is set at build time by the release (-ldflags "-X main.version=...").
@@ -71,6 +72,11 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
+		if introWanted(os.Stdout) {
+			showIntro("")
+			fmt.Print(usage)
+			return nil
+		}
 		fmt.Fprint(os.Stderr, usage)
 		return errors.New("missing command")
 	}
@@ -102,9 +108,11 @@ func run(args []string) error {
 	case "replay":
 		return runReplay(rest)
 	case "version", "--version":
+		showIntro(version)
 		fmt.Println("ostiara", version)
 		return nil
 	case "help", "-h", "--help":
+		showIntro("")
 		fmt.Print(usage)
 		return nil
 	default:
