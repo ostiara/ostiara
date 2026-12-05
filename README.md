@@ -33,8 +33,9 @@ ostiara connect                                  # each person, once
 See [docs/install.md](docs/install.md) for kind, GKE, EKS and AKS.
 
 ## Status
-ostiara is early (v0.1.0). It's tested end to end on kind; GKE, EKS and AKS are documented
-but not yet tested on live clusters, and Teams notifications are untested. Sessions are kept
+ostiara is early (v0.2.0). It's tested end to end on kind and on a live GKE cluster (1.36);
+EKS and AKS are documented but not yet tested on live clusters, and Teams notifications are
+untested. Sessions are kept
 in memory, so run a single broker replica. Found a way around it? Please report it privately,
 see [SECURITY.md](SECURITY.md).
 

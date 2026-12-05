@@ -2,8 +2,8 @@ apiVersion: v2
 name: ostiara
 description: Approval-gated kubectl exec and port-forward for Kubernetes
 type: application
-version: 0.1.0
-appVersion: "0.1.0"
+version: 0.2.0
+appVersion: "0.2.0"
 home: https://github.com/ostiara/ostiara
 sources: ["https://github.com/ostiara/ostiara"]
 license: Apache-2.0
