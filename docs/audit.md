@@ -76,8 +76,8 @@ compares those with what Kubernetes saw), and lines after the last checkpoint.
 
 This needs `create` on leases in the broker's namespace (the chart and `deploy/broker.yaml`
 grant only that), and your API audit policy must record those creates: see the lease rule in
-`deploy/audit-policy.yaml`. GKE's and EKS's policies record writes (on EKS, once audit logging
-is turned on); checkpoints have so far been tested on kind. Change the interval with
+`deploy/audit-policy.yaml`. GKE records them in its Admin Activity log out of the box (tested on
+GKE 1.36); EKS records writes once audit logging is turned on. Change the interval with
 `-audit-checkpoint-interval` (chart: `audit.checkpointInterval`); `0` turns checkpoints off.
 
 ## 2. The Kubernetes audit log
@@ -102,15 +102,20 @@ ostiara audit check -k8s /var/log/kubernetes/audit.log -ostiara ostiara-audit.lo
 `-k8s` takes the audit log as each platform exports it, and detects which it is:
 
 ```bash
-# GKE: Cloud Audit Logs
-gcloud logging read 'protoPayload.methodName=~"io.k8s.core.v1.pods.(exec|attach|portforward)"' \
-  --freshness=1d --format=json > k8s-audit.json
+# GKE: Cloud Audit Logs. This one export also holds the checkpoints for audit verify -k8s.
+gcloud logging read 'resource.type="k8s_cluster" AND resource.labels.cluster_name="<cluster>" AND
+  (protoPayload.methodName=~"io.k8s.core.v1.pods.(exec|attach|portforward|ephemeralcontainers)"
+   OR protoPayload.resourceName:"ostiara-ckpt")' --freshness=1d --format=json > k8s-audit.json
 # EKS: CloudWatch Logs
 aws logs filter-log-events --log-group-name /aws/eks/<cluster>/cluster \
   --log-stream-name-prefix kube-apiserver-audit > k8s-audit.json
 ```
 
-(The GKE and EKS formats are tested against their documented shapes, not yet on live clusters.)
+Export a window that reaches back to the start of the ostiara log (`--freshness` on GKE,
+`--start-time` on EKS): checkpoints or accesses outside it are simply missing, and the log
+then looks unanchored. Export the Kubernetes log first, then the ostiara log. GKE streams
+(port-forwards, shells) are logged at their start and end under one ID; ostiara counts each once.
+(The GKE format is tested on a live cluster; EKS against its documented shape.)
 Add `-notify` to also post a one-line summary of the findings to the Slack or Teams webhooks in
 `OSTIARA_SLACK_WEBHOOK_URL` / `OSTIARA_TEAMS_WEBHOOK_URL`, for example from a nightly job.
 
