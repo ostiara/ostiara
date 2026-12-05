@@ -72,7 +72,7 @@ func Check(k8sLog, ostiaraLog io.Reader, opts CheckOptions) ([]Finding, error) {
 		return nil, err
 	}
 
-	seen := map[string]bool{}
+	seen := map[string]int{} // audit ID -> index in accesses
 	var accesses []k8sEvent
 	err = eachK8sEvent(k8sLog, func(e k8sEvent) {
 		if e.ObjectRef == nil || e.ObjectRef.Resource != "pods" {
@@ -81,13 +81,17 @@ func Check(k8sLog, ostiaraLog io.Reader, opts CheckOptions) ([]Finding, error) {
 		if !slices.Contains([]string{"exec", "attach", "portforward"}, e.ObjectRef.Subresource) {
 			return
 		}
-		if e.ResponseStatus != nil && e.ResponseStatus.Code >= 400 {
+		if e.ResponseStatus != nil && e.ResponseStatus.Code >= 400 && e.ResponseStatus.Code < 500 {
 			return // refused by the API server: nothing was opened
 		}
-		if seen[e.AuditID] {
-			return // the same request logged at another stage
+		if i, ok := seen[e.AuditID]; ok {
+			// The same request logged at another stage (GKE: start and end of a stream): keep the start.
+			if e.RequestReceivedTimestamp.Before(accesses[i].RequestReceivedTimestamp) {
+				accesses[i].RequestReceivedTimestamp = e.RequestReceivedTimestamp
+			}
+			return
 		}
-		seen[e.AuditID] = true
+		seen[e.AuditID] = len(accesses)
 		accesses = append(accesses, e)
 	})
 	if err != nil {

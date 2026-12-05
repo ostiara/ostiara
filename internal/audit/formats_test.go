@@ -34,6 +34,18 @@ func TestCheckGKE(t *testing.T) {
 	}
 }
 
+func TestCheckGKEStreamCutOff(t *testing.T) {
+	// GKE logs a working port-forward that ends abnormally with code 2: it was opened, so it counts.
+	entry := `[{"insertId":"g5","timestamp":"2026-11-28T12:08:00Z","protoPayload":{
+	  "methodName":"io.k8s.core.v1.pods.portforward.get",
+	  "resourceName":"core/v1/namespaces/demo/pods/p/portforward",
+	  "authenticationInfo":{"principalEmail":"admin@example.com"},"status":{"code":2}}}]`
+	findings, err := Check(strings.NewReader(entry), strings.NewReader(""), CheckOptions{BrokerUser: broker, Window: time.Second})
+	if err != nil || len(findings) != 1 || findings[0].User != "admin@example.com" {
+		t.Fatalf("findings = %+v, %v: want admin's port-forward", findings, err)
+	}
+}
+
 func TestCheckEKSCloudWatch(t *testing.T) {
 	inner := k8sLine("e1", "arn:aws:iam::1:user/ops", "exec", "demo", "p", t0, 101)
 	export := `{"events":[{"timestamp":1,"message":` + quote(inner) + `}]}`

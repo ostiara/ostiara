@@ -99,7 +99,7 @@ func fromGCP(raw json.RawMessage) (k8sEvent, bool) {
 	e := k8sEvent{AuditID: entry.InsertID, RequestReceivedTimestamp: entry.Timestamp}
 	e.User.Username = strings.TrimSpace(p.AuthenticationInfo.PrincipalEmail)
 	if p.Status != nil && p.Status.Code != 0 {
-		e.ResponseStatus = &struct{ Code int }{403} // a gRPC error code: the API server refused it
+		e.ResponseStatus = &struct{ Code int }{httpStatus(p.Status.Code)}
 	}
 	if p.MethodName == "io.k8s.coordination.v1.leases.create" {
 		l := gkeLease.FindStringSubmatch(p.ResourceName)
@@ -117,4 +117,25 @@ func fromGCP(raw json.RawMessage) (k8sEvent, bool) {
 	}
 	e.ObjectRef = &struct{ Resource, Subresource, Namespace, Name string }{"pods", m[1], r[1], r[2]}
 	return e, true
+}
+
+// httpStatus maps a Cloud Audit Logs gRPC code to an HTTP status. Codes that mean the request
+// was refused become 4xx; the rest become 500, because a stream that was opened can still end
+// with one (GKE logs code 2 when a working port-forward is cut off).
+func httpStatus(grpcCode int) int {
+	switch grpcCode {
+	case 3, 9: // invalid argument, failed precondition
+		return 400
+	case 16: // unauthenticated
+		return 401
+	case 7: // permission denied
+		return 403
+	case 5: // not found
+		return 404
+	case 6, 10: // already exists, aborted
+		return 409
+	case 8: // resource exhausted
+		return 429
+	}
+	return 500
 }
