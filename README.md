@@ -15,6 +15,8 @@ and `kubectl port-forward`. Nobody gets a shell or a port until a teammate lets 
 > **Why the name?** An *ostiarius* (English: *ostiary*) was the doorkeeper who decided
 > who could enter. ostiara does the same for your pods.
 
+<p align="center"><img src="assets/intro.gif" alt="ostiara version: two doors slide open on the ostiara wordmark" width="600"></p>
+
 ```
 alice: ostiara exec demo-pod ──► broker: session 2cd09933 pending
 bob:   ostiara approve 2cd09933 ──► broker: approved (alice may connect once, within 5 min)
