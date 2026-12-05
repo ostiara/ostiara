@@ -20,7 +20,7 @@ func sealedLog(t *testing.T, key []byte, n int) []string {
 
 func verify(t *testing.T, lines []string, key []byte) []ChainReport {
 	t.Helper()
-	r, err := Verify(strings.NewReader(strings.Join(lines, "\n")), key)
+	r, err := Verify(strings.NewReader(strings.Join(lines, "\n")), key, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

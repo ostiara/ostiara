@@ -134,6 +134,16 @@ func (l *Log) Record(e Event) error {
 	return nil
 }
 
+// Head returns the chain id, the last line's seq and its hash; seq 0 means nothing written yet.
+func (l *Log) Head() (chain string, seq int64, hash string) {
+	if l == nil {
+		return "", 0, ""
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.chain, l.seq, l.prev
+}
+
 func newChainID() string {
 	b := make([]byte, 6)
 	rand.Read(b)

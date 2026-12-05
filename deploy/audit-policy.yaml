@@ -7,7 +7,7 @@ rules:
   - level: Metadata
     resources:
       - group: ""
-        resources: ["pods/exec", "pods/attach", "pods/portforward"]
+        resources: ["pods/exec", "pods/attach", "pods/portforward", "pods/ephemeralcontainers"]
   - level: Metadata
     verbs: ["create", "update", "patch", "delete"]
     resources:
@@ -24,4 +24,10 @@ rules:
     resources:
       - group: ""
         resources: ["configmaps"]
+  - level: Metadata # the broker's audit checkpoints: ostiara audit verify -k8s reads them
+    namespaces: ["ostiara-system"]
+    verbs: ["create"]
+    resources:
+      - group: coordination.k8s.io
+        resources: ["leases"]
   - level: None

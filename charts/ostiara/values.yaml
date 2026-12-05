@@ -70,6 +70,7 @@ notify:
 
 audit:
   keySecret: "" # Secret with key=...: signs every audit line (HMAC)
+  checkpointInterval: 1m # publish the log's head to the Kubernetes audit log; 0 turns it off
 
 # What `ostiara connect` tells clients. Empty: the load balancer's address, or
 # https://localhost:8443 for kubectl port-forward.

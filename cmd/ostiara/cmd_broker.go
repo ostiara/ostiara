@@ -42,6 +42,8 @@ func runBroker(args []string) error {
 	policyFile := fs.String("policy-file", "", "approval rules per namespace (YAML); empty means one approval from anyone but the requester")
 	actionsFile := fs.String("actions-file", "", "catalog of predefined actions (YAML); empty means the built-in ps, df, env")
 	recordingMax := fs.Int64("recording-max-bytes", recording.DefaultLimit, "cap per recording; longer sessions are cut off and marked truncated")
+	checkpointEvery := fs.Duration("audit-checkpoint-interval", time.Minute, "how often to publish the audit log's head to the Kubernetes audit log (0 turns it off)")
+	checkpointNS := fs.String("audit-checkpoint-namespace", "", "namespace for checkpoint leases (default: the broker's own, or ostiara-system)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -116,6 +118,11 @@ func runBroker(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	// Checkpoints stop after the server has shut down, so the last one covers every line.
+	cpCtx, cpStop := context.WithCancel(context.Background())
+	checkpointsDone := startCheckpoints(cpCtx, logger, auditLog, clientset, *checkpointEvery, *checkpointNS)
+	defer func() { cpStop(); <-checkpointsDone }()
+
 	errCh := make(chan error, 1)
 	go func() {
 		logger.Info("broker listening", "addr", *addr, "apiServer", config.Host, "auth", *authMode,
@@ -136,6 +143,27 @@ func runBroker(args []string) error {
 		defer cancel()
 		return srv.Shutdown(shutdownCtx)
 	}
+}
+
+// startCheckpoints publishes the audit log's head to the Kubernetes audit log until ctx ends,
+// then once more; the returned channel closes when it's done.
+func startCheckpoints(ctx context.Context, logger *slog.Logger, auditLog *audit.Log, clientset kubernetes.Interface, every time.Duration, namespace string) <-chan struct{} {
+	done := make(chan struct{})
+	if every <= 0 {
+		logger.Warn("audit checkpoints are off: whoever controls the broker could rewrite log lines not yet shipped")
+		close(done)
+		return done
+	}
+	if namespace == "" {
+		namespace = kube.OwnNamespace("ostiara-system")
+	}
+	cp := &audit.Checkpointer{Log: auditLog, Publish: kube.LeasePublisher(clientset, namespace)}
+	logger.Info("publishing audit checkpoints", "every", every, "namespace", namespace)
+	go func() {
+		defer close(done)
+		cp.Run(ctx, every, func(err error) { logger.Warn("audit checkpoint not published", "err", err) })
+	}()
+	return done
 }
 
 // newAuthenticator picks how the broker identifies callers.

@@ -242,8 +242,10 @@ into the broker, so outgoing webhook calls work.
 ## Audit and detection
 The broker writes every request, approval, attach and exit as JSON lines
 (`"stream":"ostiara.audit"`), each chained to the one before by a hash or, with a key, an
-HMAC; `ostiara audit verify` shows if any line was changed, removed or reordered. `ostiara audit check` compares them with the Kubernetes API
-audit log and flags any pod exec, attach or port-forward that no approval explains.
+HMAC; `ostiara audit verify` shows if any line was changed, removed or reordered, and, using the
+checkpoints the broker publishes to the Kubernetes audit log, if the log was rewritten or cut
+short. `ostiara audit check` compares them with the Kubernetes API audit log and flags any pod
+exec, attach, port-forward or debug container that no approval explains.
 See [docs/audit.md](docs/audit.md), including the break-glass procedure.
 
 ## Who can reach the broker

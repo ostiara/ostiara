@@ -46,11 +46,12 @@ func tlsBroker(t *testing.T) (*httptest.Server, string, *http.Header) {
 func TestUntrustedBrokerIsRefused(t *testing.T) {
 	srv, _, _ := tlsBroker(t)
 	c := New(srv.URL, "alice")
-	if _, err := c.ListSessions(context.Background(), ""); err == nil {
-		t.Fatal("broker with an unknown CA: want a certificate error")
+	_, err := c.ListSessions(context.Background(), "")
+	if err == nil || !strings.Contains(err.Error(), "certificate isn't trusted") || !strings.Contains(err.Error(), "ostiara connect") {
+		t.Fatalf("broker with an unknown CA: want an error that says how to fix it, got %v", err)
 	}
-	if _, err := c.Attach(context.Background(), "s1"); err == nil {
-		t.Fatal("websocket to a broker with an unknown CA: want a certificate error")
+	if _, err := c.Attach(context.Background(), "s1"); err == nil || !strings.Contains(err.Error(), "OSTIARA_CA") {
+		t.Fatalf("websocket to a broker with an unknown CA: want the same advice, got %v", err)
 	}
 }
 

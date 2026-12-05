@@ -42,6 +42,7 @@ spec:
             - -actions-file=/etc/ostiara/actions/actions.yaml
             - -policy-file=/etc/ostiara/policy/policy.yaml
             - -notify-detail={{ .Values.notify.detail }}
+            - -audit-checkpoint-interval={{ .Values.audit.checkpointInterval }}
           env:
             {{- with .Values.notify.existingSecret }}
             - name: OSTIARA_SLACK_WEBHOOK_URL

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
@@ -56,6 +57,13 @@ func runConnect(args []string) error {
 	}
 	if _, err := c.ListSessions(ctx, api.StatusPending); err != nil {
 		fmt.Printf("⚠️  Can't reach the broker yet: %v\n", err)
+		var cert *tls.CertificateVerificationError
+		if !errors.As(err, &cert) {
+			fmt.Printf("   An internal load balancer is only reachable from the cluster's network: connect through your VPN,\n"+
+				"   or reach the broker another way and save that address, e.g.\n"+
+				"     kubectl -n %s port-forward svc/ostiara-broker 8443:443   (needs port-forward rights there)\n"+
+				"     ostiara connect -url https://127.0.0.1:8443\n", *namespace)
+		}
 		return nil
 	}
 	fmt.Println("✅ Connected. Try: ostiara actions -n <namespace>")

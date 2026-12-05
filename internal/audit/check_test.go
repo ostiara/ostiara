@@ -19,6 +19,10 @@ func k8sLine(id, user, sub, ns, pod string, at time.Time, code int) string {
 		id, user, sub, ns, pod, code, at.Format(time.RFC3339Nano))
 }
 
+func withVerb(line, verb string) string {
+	return strings.Replace(line, `"verb":"get"`, `"verb":"`+verb+`"`, 1)
+}
+
 func attachLine(ns, pod string, at time.Time) string {
 	return fmt.Sprintf(`{"stream":"ostiara.audit","time":%q,"event":"session.attached","session":"s","actor":"alice","namespace":%q,"pod":%q}`,
 		at.Format(time.RFC3339Nano), ns, pod)
@@ -86,6 +90,19 @@ func TestCheck(t *testing.T) {
 			name: "someone else exec'd",
 			k8s:  []string{k8sLine("a1", "kubernetes-admin", "exec", "demo", "p", t0, 101)},
 			want: []string{"direct-access a1"},
+		},
+		{
+			name: "someone added a debug container",
+			k8s:  []string{withVerb(k8sLine("a1", "kubernetes-admin", "ephemeralcontainers", "demo", "p", t0, 200), "patch")},
+			want: []string{"direct-access a1"},
+		},
+		{
+			name: "reading ephemeral containers isn't a way in",
+			k8s:  []string{k8sLine("a1", "kubernetes-admin", "ephemeralcontainers", "demo", "p", t0, 200)},
+		},
+		{
+			name: "a refused debug container",
+			k8s:  []string{withVerb(k8sLine("a1", "kubernetes-admin", "ephemeralcontainers", "demo", "p", t0, 403), "update")},
 		},
 		{
 			name: "refused by the API server",
