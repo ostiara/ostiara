@@ -7,7 +7,7 @@ rules:
   - level: Metadata
     resources:
       - group: ""
-        resources: ["pods/exec", "pods/attach", "pods/portforward"]
+        resources: ["pods/exec", "pods/attach", "pods/portforward", "pods/ephemeralcontainers"]
   - level: Metadata
     verbs: ["create", "update", "patch", "delete"]
     resources:

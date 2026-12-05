@@ -5,7 +5,7 @@ ostiara keeps two records of every shell, and `ostiara audit check` compares the
 | Record | Written by | Tells you |
 |---|---|---|
 | ostiara audit log | the broker | who asked, who approved, which pod and command, exit code |
-| Kubernetes API audit log | the API server | every exec, attach and port-forward actually opened, by anyone |
+| Kubernetes API audit log | the API server | every exec, attach, port-forward and debug container actually opened, by anyone |
 
 Kubernetes' record is the one an attacker can't edit through ostiara. If the broker's
 token is stolen and used directly, the API server logs an exec that ostiara never approved.
@@ -83,7 +83,7 @@ is turned on); checkpoints have so far been tested on kind. Change the interval 
 ## 2. The Kubernetes audit log
 
 Enable API auditing with the rules in [`deploy/audit-policy.yaml`](../deploy/audit-policy.yaml).
-They record every exec, attach and port-forward, and every change to Roles and bindings.
+They record every exec, attach, port-forward and debug container, and every change to Roles and bindings.
 
 - **kind:** `hack/kind-up.sh` creates a cluster with these rules (`WORKERS=2` adds worker
   nodes); read the log with `docker exec kind-control-plane cat /var/log/kubernetes/audit.log`.
@@ -122,7 +122,8 @@ from cron or CI and alert on failure:
   (default 10s). Treat it as a stolen broker token until proven otherwise.
 - **`self-approved`**: someone approved their own session where a rule allows solo on-call.
   Nothing went wrong, but each one deserves a look afterwards.
-- **`direct-access`**: someone other than the broker exec'd, attached or port-forwarded.
+- **`direct-access`**: someone other than the broker exec'd, attached, port-forwarded or added a
+  debug container (`kubectl debug`, shown as `debug`).
   That is either break-glass (below) or someone who still has rights they shouldn't.
 
 Limits: the check trusts ostiara's own log for the approvals, so a fully compromised broker

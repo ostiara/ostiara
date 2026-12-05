@@ -72,7 +72,7 @@ func decodeK8sEvent(raw json.RawMessage) (k8sEvent, bool) {
 // gkeMethod matches e.g. io.k8s.core.v1.pods.exec.create; gkeResource core/v1/namespaces/demo/pods/web/exec.
 // gkeLease matches a checkpoint: coordination.k8s.io/v1/namespaces/ostiara-system/leases/<name>.
 var (
-	gkeMethod   = regexp.MustCompile(`^io\.k8s\.core\.v1\.pods\.(exec|attach|portforward)\.`)
+	gkeMethod   = regexp.MustCompile(`^io\.k8s\.core\.v1\.pods\.(exec|attach|portforward|ephemeralcontainers)\.([a-z]+)$`)
 	gkeResource = regexp.MustCompile(`namespaces/([^/]+)/pods/([^/]+)/`)
 	gkeLease    = regexp.MustCompile(`namespaces/([^/]+)/leases/([^/]+)$`)
 )
@@ -115,6 +115,7 @@ func fromGCP(raw json.RawMessage) (k8sEvent, bool) {
 	if m == nil || r == nil {
 		return k8sEvent{}, false
 	}
+	e.Verb = m[2]
 	e.ObjectRef = &struct{ Resource, Subresource, Namespace, Name string }{"pods", m[1], r[1], r[2]}
 	return e, true
 }

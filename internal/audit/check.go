@@ -12,7 +12,7 @@ import (
 // Finding kinds.
 const (
 	UnapprovedBrokerExec = "unapproved-broker-exec" // the broker's identity opened a shell or port-forward ostiara never approved
-	DirectAccess         = "direct-access"          // someone other than the broker exec'd, attached or port-forwarded
+	DirectAccess         = "direct-access"          // someone other than the broker exec'd, attached, port-forwarded or debugged
 	SelfApproved         = "self-approved"          // solo on-call: someone approved their own session; review it
 )
 
@@ -47,7 +47,7 @@ type k8sEvent struct {
 
 // Check reads the Kubernetes API audit log (raw, GKE Cloud Audit Logs or EKS CloudWatch export)
 // and ostiara's audit log, and reports every
-// shell, attach or port-forward into a pod that no ostiara approval accounts for.
+// shell, attach, port-forward or debug container in a pod that no ostiara approval accounts for.
 func Check(k8sLog, ostiaraLog io.Reader, opts CheckOptions) ([]Finding, error) {
 	// "exec ns/pod" or "portforward ns/pod" -> times ostiara opened an approved connection.
 	approved := map[string][]time.Time{}
@@ -78,7 +78,13 @@ func Check(k8sLog, ostiaraLog io.Reader, opts CheckOptions) ([]Finding, error) {
 		if e.ObjectRef == nil || e.ObjectRef.Resource != "pods" {
 			return
 		}
-		if !slices.Contains([]string{"exec", "attach", "portforward"}, e.ObjectRef.Subresource) {
+		switch e.ObjectRef.Subresource {
+		case "exec", "attach", "portforward":
+		case "ephemeralcontainers": // kubectl debug: adding one is a way in, reading them isn't
+			if e.Verb != "update" && e.Verb != "patch" {
+				return
+			}
+		default:
 			return
 		}
 		if e.ResponseStatus != nil && e.ResponseStatus.Code >= 400 && e.ResponseStatus.Code < 500 {
@@ -108,6 +114,9 @@ func Check(k8sLog, ostiaraLog io.Reader, opts CheckOptions) ([]Finding, error) {
 			Pod:         a.ObjectRef.Name,
 			Subresource: a.ObjectRef.Subresource,
 			AuditID:     a.AuditID,
+		}
+		if f.Subresource == "ephemeralcontainers" {
+			f.Subresource = "debug" // the broker never does this, so it's never approved
 		}
 		if a.User.Username != opts.BrokerUser {
 			f.Kind = DirectAccess
