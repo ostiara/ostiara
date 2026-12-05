@@ -11,7 +11,7 @@ Creating a GitHub release with a `v*` tag runs `.github/workflows/release.yml`, 
 ## Cut a release
 
 ```bash
-gh release create v0.1.0 --title v0.1.0 --notes-file notes.md   # the workflow adds the downloads
+gh release create v0.2.0 --title v0.2.0 --notes-file notes.md   # the workflow adds the downloads
 ```
 
 The chart's `version` and `appVersion` are set from the tag, and the CLI and image report it
