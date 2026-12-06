@@ -71,6 +71,23 @@ is private, list only the ranges your people connect from.
 Every other setting (approval rules, actions, chat, recording, audit signing, your own TLS
 certificate) is in [`charts/ostiara/values.yaml`](../charts/ostiara/values.yaml).
 
+### More than one broker
+
+The broker runs as `replicas: 2` by default, spread across nodes. Sessions are Session objects
+(`kubectl -n ostiara-system get sessions`), so any replica answers any request and a restart
+keeps pending approvals. Only the broker may change them: with `enforce.enabled`, an admission
+policy refuses everyone else, cluster admins included, since editing a session could approve it.
+Finished sessions are deleted after `sessions.retention` (7 days).
+
+Each replica records the shells it runs onto its own disk (`recordings.size` each), and
+`ostiara replay` asks the replica that holds the recording. While that replica is down, its
+recordings can't be viewed.
+
+On shutdown or upgrade, a replica stops taking requests and waits up to `drainSeconds` (5
+minutes) for open shells and port-forwards to end before cutting them. Upgrades replace one
+replica at a time, so an upgrade can take that long per replica. While a replica restarts,
+`ostiara exec` keeps waiting for its approval.
+
 Check nothing gets around it, as an admin:
 
 ```bash
@@ -117,3 +134,28 @@ Exposing the broker publicly works too (callers still need a Kubernetes login an
 puts the broker in reach of everyone; keep it internal unless you have a reason not to.
 
 `OSTIARA_BROKER`, `OSTIARA_CA` and `OSTIARA_TLS_SERVER_NAME` still override the saved values.
+
+## Upgrading from 0.2
+
+0.3 runs the broker as a StatefulSet instead of a Deployment, and keeps sessions in the cluster:
+
+```bash
+helm upgrade ostiara oci://ghcr.io/ostiara/charts/ostiara -n ostiara-system --reuse-values
+```
+
+- Requests waiting for approval during this upgrade are lost, once: 0.2 kept them in memory.
+  Ask people to request again.
+- Recordings made before the upgrade stay on the `ostiara-recordings` disk, which the upgrade
+  keeps, but `ostiara replay` no longer looks there. To watch one, copy it off and play the file:
+
+  ```bash
+  kubectl -n ostiara-system run old-recordings --image=busybox --restart=Never --overrides='{"spec":{"volumes":[{"name":"old","persistentVolumeClaim":{"claimName":"ostiara-recordings","readOnly":true}}],"containers":[{"name":"old-recordings","image":"busybox","command":["sleep","3600"],"volumeMounts":[{"name":"old","mountPath":"/old","readOnly":true}]}]}}'
+  kubectl -n ostiara-system cp old-recordings:/old/recordings/SESSION_ID.cast SESSION_ID.cast
+  ostiara replay SESSION_ID.cast
+  kubectl -n ostiara-system delete pod old-recordings
+  ```
+
+  Delete the `ostiara-recordings` PVC once you no longer need them.
+- With `deploy/broker.yaml` instead of the chart, delete the old Deployment first
+  (`kubectl -n ostiara-system delete deployment ostiara-broker`), then apply `deploy/broker.yaml`
+  and `deploy/admission-policy.yaml`.

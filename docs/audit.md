@@ -35,9 +35,13 @@ or rewritten by whoever controls the broker. Have your log collector (Fluent Bit
 the cloud provider's agent) forward lines with `stream=ostiara.audit` to storage the broker
 can't modify, such as a separate account or a bucket with object lock.
 
-**Every line is chained.** Each event carries a `chain` id (one per broker run), a `seq`
-number and the hash of the line before it (`prev`), and starts with its own `hash`. That makes
-an edited, removed or reordered line visible:
+Each broker replica writes its own lines: collect from all of them, and keep the log of a
+replica that's gone. A session's events can come from different replicas, e.g. requested on
+one and approved on another.
+
+**Every line is chained.** Each event carries a `chain` id (one per broker run, so one per
+replica), a `seq` number and the hash of the line before it (`prev`), and starts with its own
+`hash`. That makes an edited, removed or reordered line visible:
 
 ```bash
 ostiara audit verify ostiara-audit.log
