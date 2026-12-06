@@ -1,11 +1,13 @@
 package broker
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -36,7 +38,40 @@ type Server struct {
 	recordInput bool
 	actions     *reloader[actions.Catalog] // nil: the built-in defaults
 	policy      *reloader[policy.Policy]   // nil: one approval from anyone else
+
+	self  string // this replica's name
+	peers *Peers // nil: the only replica
+
+	streams     atomic.Int64    // shells and port-forward connections open now
+	streamCtx   context.Context // cancelled when a drain runs out of time
+	stopStreams context.CancelFunc
 }
+
+// WithReplicas names this replica and the others, so a recording can be found wherever it is.
+func (s *Server) WithReplicas(self string, peers *Peers) *Server {
+	s.self = self
+	s.peers = peers
+	s.store.As(self)
+	return s
+}
+
+// Drain waits for open shells and port-forward connections to end, up to timeout, then cuts the
+// rest. Call it once the HTTP server has stopped accepting requests. It reports how many it cut.
+func (s *Server) Drain(timeout time.Duration) int64 {
+	deadline := time.Now().Add(timeout)
+	for s.streams.Load() > 0 && time.Now().Before(deadline) {
+		time.Sleep(200 * time.Millisecond)
+	}
+	cut := s.streams.Load()
+	s.stopStreams()
+	for wait := time.Now().Add(5 * time.Second); s.streams.Load() > 0 && time.Now().Before(wait); {
+		time.Sleep(50 * time.Millisecond) // let the cut ones write their audit events
+	}
+	return cut
+}
+
+// Streams is how many shells and port-forward connections are open.
+func (s *Server) Streams() int64 { return s.streams.Load() }
 
 // WithPolicy applies the approval rules at path (empty: one approval from anyone but the
 // requester). It's checked now and re-read whenever the file changes.
@@ -83,7 +118,9 @@ func (s *Server) announce(kind string, sess api.Session) {
 
 func NewServer(store *Store, auth Authenticator, clientset kubernetes.Interface, config *rest.Config,
 	log *slog.Logger, auditLog *audit.Log) *Server {
-	return &Server{store: store, auth: auth, clientset: clientset, config: config, log: log, audit: auditLog}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Server{store: store, auth: auth, clientset: clientset, config: config, log: log, audit: auditLog,
+		streamCtx: ctx, stopStreams: cancel}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -202,7 +239,11 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requireUser(w, r); !ok {
 		return
 	}
-	sessions := s.store.List(api.Status(r.URL.Query().Get("status")))
+	sessions, err := s.store.List(api.Status(r.URL.Query().Get("status")))
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
 	if sessions == nil {
 		sessions = []api.Session{}
 	}

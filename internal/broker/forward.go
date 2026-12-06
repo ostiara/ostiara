@@ -48,7 +48,9 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// The approval window is a hard limit: connections still open when it ends are cut.
-	ctx, cancel := context.WithDeadline(context.Background(), sess.ExpiresAt)
+	s.streams.Add(1)
+	defer s.streams.Add(-1)
+	ctx, cancel := context.WithDeadline(s.streamCtx, sess.ExpiresAt)
 	defer cancel()
 	start := time.Now()
 	counted := &countingConn{rw: conn}
@@ -59,6 +61,9 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request) {
 	closed.Duration = time.Since(start).Round(time.Millisecond).String()
 	closed.BytesIn, closed.BytesOut = counted.in.Load(), counted.out.Load()
 	switch {
+	case s.streamCtx.Err() != nil:
+		closed.Error = "broker replica shut down"
+		conn.CloseWith(websocket.CloseGoingAway, "the broker replica shut down; reconnect to reach another")
 	case errors.Is(err, context.DeadlineExceeded):
 		closed.Error = "approval window ended"
 		conn.CloseWith(websocket.ClosePolicyViolation, closed.Error)

@@ -45,8 +45,11 @@ func (s *Server) attach(w http.ResponseWriter, r *http.Request) {
 	conn := wire.New(ws)
 	defer conn.Close()
 
-	// Cancelled when the CLI disconnects, which tears down the exec stream.
-	ctx, cancel := context.WithCancel(context.Background())
+	s.streams.Add(1)
+	defer s.streams.Add(-1)
+
+	// Cancelled when the CLI disconnects, or a broker shutdown runs out of time.
+	ctx, cancel := context.WithCancel(s.streamCtx)
 	defer cancel()
 
 	// Recording starts before anything reaches the pod; without one, there's no session.
@@ -144,6 +147,9 @@ func (s *Server) attach(w http.ResponseWriter, r *http.Request) {
 	case err == nil:
 	case errors.As(err, &exitErr):
 		exit.Code = exitErr.ExitStatus()
+	case s.streamCtx.Err() != nil:
+		exit.Code = 1
+		exit.Error = "the broker replica was shutting down and couldn't wait longer; ask for a new session"
 	default:
 		exit.Code = 1
 		exit.Error = err.Error()
