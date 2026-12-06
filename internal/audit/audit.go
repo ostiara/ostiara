@@ -30,6 +30,7 @@ const (
 	ForwardClosed = "forward.closed"
 
 	RecordingViewed = "recording.viewed"
+	RecordingStored = "recording.stored" // moved to the recordings bucket
 )
 
 // Event is one line of the audit log.
@@ -60,6 +61,7 @@ type Event struct {
 	Error     string    `json:"error,omitempty"`
 
 	Recording *recording.Result `json:"recording,omitempty"` // session.ended: where it is and its sha256
+	Stored    *recording.Stored `json:"stored,omitempty"`    // recording.stored: the bucket copy
 	BytesIn   int64             `json:"bytesIn,omitempty"`   // forward.closed: client → pod
 	BytesOut  int64             `json:"bytesOut,omitempty"`  // forward.closed: pod → client
 }
