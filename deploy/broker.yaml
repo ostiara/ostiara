@@ -69,14 +69,62 @@ roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: ostiara-broker
 subjects:
   - { kind: ServiceAccount, name: ostiara-broker, namespace: ostiara-system }
 ---
+# Sessions the broker replicas share. Only the broker should write them: see deploy/admission-policy.yaml.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: sessions.ostiara.io
+spec:
+  group: ostiara.io
+  scope: Namespaced
+  names: { kind: Session, listKind: SessionList, plural: sessions, singular: session, shortNames: ["ossn"] }
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec: { type: object, x-kubernetes-preserve-unknown-fields: true }
+      additionalPrinterColumns:
+        - { name: Requester, type: string, jsonPath: .spec.requester }
+        - { name: Access, type: string, jsonPath: .spec.kind }
+        - { name: Namespace, type: string, jsonPath: .spec.namespace }
+        - { name: Pod, type: string, jsonPath: .spec.pod }
+        - { name: Status, type: string, jsonPath: .spec.status }
+        - { name: Broker, type: string, jsonPath: .spec.broker, priority: 1 }
+        - { name: Age, type: date, jsonPath: .metadata.creationTimestamp }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ostiara-broker-sessions
+  namespace: ostiara-system
+rules:
+  - apiGroups: ["ostiara.io"]
+    resources: ["sessions"]
+    verbs: ["get", "list", "create", "update", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ostiara-broker-sessions
+  namespace: ostiara-system
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: ostiara-broker-sessions }
+subjects:
+  - { kind: ServiceAccount, name: ostiara-broker, namespace: ostiara-system }
+---
+# Each replica keeps its own recordings disk; a session records which replica ran it.
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: ostiara-broker
   namespace: ostiara-system
 spec:
-  replicas: 1 # in-memory sessions: exactly one
-  strategy: { type: Recreate } # the recordings volume can only be mounted by one pod
+  replicas: 2 # change -peers below to match
+  serviceName: ostiara-broker-pods
+  podManagementPolicy: Parallel
   selector:
     matchLabels: { app: ostiara-broker }
   template:
@@ -84,6 +132,7 @@ spec:
       labels: { app: ostiara-broker }
     spec:
       serviceAccountName: ostiara-broker
+      terminationGracePeriodSeconds: 315 # -drain-timeout plus a little
       securityContext:
         fsGroup: 65532 # lets the non-root broker write to the recordings volume
       containers:
@@ -99,7 +148,13 @@ spec:
             - -recordings-dir=/var/lib/ostiara/recordings
             - -actions-file=/etc/ostiara/actions/actions.yaml # built-in defaults until deploy/actions.yaml is applied
             - -policy-file=/etc/ostiara/policy/policy.yaml    # one approval from anyone else until deploy/policy.yaml is applied
-          env: # chat notifications, off unless Secret ostiara-notify has these keys
+            - -sessions=kubernetes
+            - -drain-timeout=300s
+            - -peers=ostiara-broker-0=ostiara-broker-0.ostiara-broker-pods.ostiara-system.svc:8080,ostiara-broker-1=ostiara-broker-1.ostiara-broker-pods.ostiara-system.svc:8080
+          env:
+            - name: POD_NAME # this replica's name, as -peers lists it
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            # chat notifications, off unless Secret ostiara-notify has these keys
             - name: OSTIARA_SLACK_WEBHOOK_URL
               valueFrom: { secretKeyRef: { name: ostiara-notify, key: slack-webhook-url, optional: true } }
             - name: OSTIARA_TEAMS_WEBHOOK_URL
@@ -135,9 +190,6 @@ spec:
         - name: tls
           secret:
             secretName: ostiara-broker-tls # create it first, e.g. hack/broker-cert.sh on kind
-        - name: recordings
-          persistentVolumeClaim:
-            claimName: ostiara-recordings
         - name: actions
           configMap:
             name: ostiara-actions
@@ -146,17 +198,14 @@ spec:
           configMap:
             name: ostiara-policy
             optional: true
----
-# Session recordings. Ship them somewhere the broker can't change for long-term keeping.
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: ostiara-recordings
-  namespace: ostiara-system
-spec:
-  accessModes: ["ReadWriteOnce"]
-  resources:
-    requests: { storage: 5Gi }
+  # Session recordings, one disk per replica. Ship them somewhere the broker can't change for long-term keeping.
+  persistentVolumeClaimRetentionPolicy: { whenDeleted: Retain, whenScaled: Retain }
+  volumeClaimTemplates:
+    - metadata: { name: recordings }
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests: { storage: 5Gi }
 ---
 apiVersion: v1
 kind: Service
@@ -168,6 +217,30 @@ spec:
   ports:
     - port: 8080
       targetPort: 8080
+---
+# Each replica's own address, for passing a replay to the replica holding the recording.
+apiVersion: v1
+kind: Service
+metadata:
+  name: ostiara-broker-pods
+  namespace: ostiara-system
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: { app: ostiara-broker }
+  ports:
+    - port: 8080
+      targetPort: 8080
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: ostiara-broker
+  namespace: ostiara-system
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: { app: ostiara-broker }
 ---
 # Only namespaces labelled ostiara.io/broker-access=true (e.g. your ingress controller's) may reach the broker.
 apiVersion: networking.k8s.io/v1
@@ -183,6 +256,8 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels: { ostiara.io/broker-access: "true" }
+        - podSelector: # other replicas, passing on a replay
+            matchLabels: { app: ostiara-broker }
       ports:
         - port: 8080
           protocol: TCP

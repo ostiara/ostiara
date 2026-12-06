@@ -1,0 +1,35 @@
+# Sessions the broker replicas share. Only the broker writes them: editing one could approve it,
+# so with enforce.enabled an admission policy refuses everyone else.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: sessions.ostiara.io
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+spec:
+  group: ostiara.io
+  scope: Namespaced
+  names:
+    kind: Session
+    listKind: SessionList
+    plural: sessions
+    singular: session
+    shortNames: ["ossn"]
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              x-kubernetes-preserve-unknown-fields: true
+      additionalPrinterColumns:
+        - { name: Requester, type: string, jsonPath: .spec.requester }
+        - { name: Access, type: string, jsonPath: .spec.kind }
+        - { name: Namespace, type: string, jsonPath: .spec.namespace }
+        - { name: Pod, type: string, jsonPath: .spec.pod }
+        - { name: Status, type: string, jsonPath: .spec.status }
+        - { name: Broker, type: string, jsonPath: .spec.broker, priority: 1 }
+        - { name: Age, type: date, jsonPath: .metadata.creationTimestamp }

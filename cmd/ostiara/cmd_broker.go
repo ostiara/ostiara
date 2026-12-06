@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
@@ -44,6 +45,12 @@ func runBroker(args []string) error {
 	recordingMax := fs.Int64("recording-max-bytes", recording.DefaultLimit, "cap per recording; longer sessions are cut off and marked truncated")
 	checkpointEvery := fs.Duration("audit-checkpoint-interval", time.Minute, "how often to publish the audit log's head to the Kubernetes audit log (0 turns it off)")
 	checkpointNS := fs.String("audit-checkpoint-namespace", "", "namespace for checkpoint leases (default: the broker's own, or ostiara-system)")
+	sessionsIn := fs.String("sessions", "memory", "where sessions are kept: memory (one replica, lost on restart) or kubernetes (Session objects, shared by replicas)")
+	sessionsNS := fs.String("sessions-namespace", "", "namespace for Session objects (default: the broker's own, or ostiara-system)")
+	retention := fs.Duration("session-retention", 7*24*time.Hour, "how long finished sessions stay listed")
+	replicaName := fs.String("replica", os.Getenv("POD_NAME"), "this broker replica's name, as -peers names it")
+	peerList := fs.String("peers", "", "every broker replica as name=host:port, comma-separated, so a replay finds the replica that recorded it")
+	drainTimeout := fs.Duration("drain-timeout", 30*time.Second, "on shutdown, how long to wait for open shells and port-forwards before cutting them")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -99,10 +106,19 @@ func runBroker(args []string) error {
 		defer notifier.Close()
 	}
 
-	brokerSrv, err := newBrokerServer(auth, clientset, config, logger, auditLog, notifier, recordings, *recordInput).WithActions(*actionsFile)
+	store, err := newSessionStore(*sessionsIn, *sessionsNS, config)
 	if err != nil {
 		return err
 	}
+	peers, err := parsePeers(*peerList, *replicaName, tlsConf)
+	if err != nil {
+		return err
+	}
+	brokerSrv, err := newBrokerServer(store, auth, clientset, config, logger, auditLog, notifier, recordings, *recordInput).WithActions(*actionsFile)
+	if err != nil {
+		return err
+	}
+	brokerSrv.WithReplicas(*replicaName, peers)
 	if _, err := brokerSrv.WithPolicy(*policyFile); err != nil {
 		return err
 	}
@@ -123,10 +139,13 @@ func runBroker(args []string) error {
 	checkpointsDone := startCheckpoints(cpCtx, logger, auditLog, clientset, *checkpointEvery, *checkpointNS)
 	defer func() { cpStop(); <-checkpointsDone }()
 
+	go sweepSessions(ctx, logger, store, *retention)
+
 	errCh := make(chan error, 1)
 	go func() {
 		logger.Info("broker listening", "addr", *addr, "apiServer", config.Host, "auth", *authMode,
-			"tokenAudience", *audience, "tls", tlsConf != nil, "auditLog", *auditPath)
+			"tokenAudience", *audience, "tls", tlsConf != nil, "auditLog", *auditPath,
+			"sessions", *sessionsIn, "replica", *replicaName, "peers", len(peersOf(peers)))
 		if tlsConf != nil {
 			errCh <- srv.ListenAndServeTLS("", "")
 		} else {
@@ -141,7 +160,86 @@ func runBroker(args []string) error {
 		logger.Info("shutting down")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		return srv.Shutdown(shutdownCtx)
+		err := srv.Shutdown(shutdownCtx) // stops new requests; open shells are hijacked and carry on
+		if open := brokerSrv.Streams(); open > 0 {
+			logger.Info("waiting for open sessions to end", "open", open, "upTo", *drainTimeout)
+		}
+		if cut := brokerSrv.Drain(*drainTimeout); cut > 0 {
+			logger.Warn("cut sessions still open at the drain timeout", "cut", cut)
+		}
+		return err
+	}
+}
+
+// newSessionStore keeps sessions in memory, or in Session objects that every replica shares.
+func newSessionStore(where, namespace string, config *rest.Config) (*broker.Store, error) {
+	switch where {
+	case "memory":
+		return broker.NewStore(), nil
+	case "kubernetes":
+		client, err := dynamic.NewForConfig(config)
+		if err != nil {
+			return nil, err
+		}
+		if namespace == "" {
+			namespace = kube.OwnNamespace("ostiara-system")
+		}
+		return broker.NewStoreWith(broker.NewKubeBackend(client, namespace)), nil
+	default:
+		return nil, fmt.Errorf("unknown -sessions %q (want memory or kubernetes)", where)
+	}
+}
+
+// parsePeers reads -peers; one replica, or none listed, needs no peers.
+func parsePeers(list, self string, tlsConf *tls.Config) (*broker.Peers, error) {
+	addrs := map[string]string{}
+	for _, item := range strings.Split(list, ",") {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+		name, addr, ok := strings.Cut(item, "=")
+		if !ok || name == "" || addr == "" {
+			return nil, fmt.Errorf("-peers wants name=host:port items, got %q", item)
+		}
+		addrs[name] = addr
+	}
+	if len(addrs) < 2 {
+		return nil, nil
+	}
+	if self == "" {
+		return nil, errors.New("-peers needs -replica (or $POD_NAME): this replica's name")
+	}
+	if _, ok := addrs[self]; !ok {
+		return nil, fmt.Errorf("-replica %q isn't one of -peers", self)
+	}
+	var pinned *tls.Config
+	if tlsConf != nil {
+		pinned = broker.PinnedTLS(tlsConf.Certificates[0])
+	}
+	return broker.NewPeers(addrs, pinned), nil
+}
+
+func peersOf(p *broker.Peers) map[string]string {
+	if p == nil {
+		return nil
+	}
+	return p.Addrs
+}
+
+// sweepSessions deletes finished sessions older than keep, now and every 10 minutes.
+func sweepSessions(ctx context.Context, logger *slog.Logger, store *broker.Store, keep time.Duration) {
+	for {
+		if n, err := store.Sweep(keep); err != nil {
+			logger.Warn("sweeping old sessions failed", "err", err)
+		} else if n > 0 {
+			logger.Info("swept old sessions", "deleted", n)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(10 * time.Minute):
+		}
 	}
 }
 
@@ -224,9 +322,9 @@ func openAudit(path string) (*audit.Log, func(), error) {
 	return audit.New(f), func() { f.Close() }, nil
 }
 
-func newBrokerServer(auth broker.Authenticator, clientset kubernetes.Interface, config *rest.Config,
+func newBrokerServer(store *broker.Store, auth broker.Authenticator, clientset kubernetes.Interface, config *rest.Config,
 	logger *slog.Logger, auditLog *audit.Log, notifier *notify.Dispatcher, recordings *recording.Store, recordInput bool) *broker.Server {
-	srv := broker.NewServer(broker.NewStore(), auth, clientset, config, logger, auditLog)
+	srv := broker.NewServer(store, auth, clientset, config, logger, auditLog)
 	if recordings != nil {
 		srv.WithRecordings(*recordings, recordInput)
 	}

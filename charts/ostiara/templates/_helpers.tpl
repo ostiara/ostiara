@@ -27,3 +27,16 @@ system:serviceaccount:{{ .Release.Namespace }}:ostiara-broker
 {{- $names := list "ostiara-broker" (printf "ostiara-broker.%s" $ns) (printf "ostiara-broker.%s.svc" $ns) (printf "ostiara-broker.%s.svc.cluster.local" $ns) "localhost" -}}
 {{- concat $names .Values.tls.extraDNSNames | toJson -}}
 {{- end -}}
+
+{{/* Values added in 0.3 get defaults here too: helm upgrade --reuse-values doesn't add them. */}}
+{{- define "ostiara.replicas" -}}{{ int (default 2 .Values.replicas) }}{{- end -}}
+{{- define "ostiara.drainSeconds" -}}{{ int (default 300 .Values.drainSeconds) }}{{- end -}}
+{{- define "ostiara.retention" -}}{{ (.Values.sessions | default dict).retention | default "168h" }}{{- end -}}
+
+{{- define "ostiara.peers" -}}
+{{- $out := list -}}
+{{- range $i := until (int (include "ostiara.replicas" .)) -}}
+{{- $out = append $out (printf "ostiara-broker-%d=ostiara-broker-%d.ostiara-broker-pods.%s.svc:8080" $i $i $.Release.Namespace) -}}
+{{- end -}}
+{{- join "," $out -}}
+{{- end -}}

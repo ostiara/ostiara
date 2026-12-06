@@ -50,6 +50,37 @@ spec:
           operator: In
           values: {{ toJson .Values.namespaces }}
 ---
+# Only the broker writes Session objects: editing one could approve it. Deleting is left
+# alone, so namespace cleanup works; a deleted session can't be used.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: ostiara-protect-sessions
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - { apiGroups: ["ostiara.io"], apiVersions: ["*"], operations: ["CREATE", "UPDATE"], resources: ["sessions"] }
+  validations:
+    - expression: request.userInfo.username == '{{ include "ostiara.brokerUser" . }}'
+      messageExpression: >-
+        'only the ostiara broker changes sessions, not ' + request.userInfo.username +
+        ': approve or deny with ostiara approve / ostiara deny'
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: ostiara-protect-sessions
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+spec:
+  policyName: ostiara-protect-sessions
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels: { kubernetes.io/metadata.name: {{ .Release.Namespace }} }
+---
 # Break-glass: who may still get in directly. Keep it empty.
 apiVersion: v1
 kind: ConfigMap

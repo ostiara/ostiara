@@ -40,7 +40,13 @@ func (s *Server) recording(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "viewing recordings needs RBAC verb get on sessions/recording in API group "+RecordingsGroup)
 		return
 	}
+	if s.askPeers(w, r, sessionID) {
+		return
+	}
 	f, err := s.recordings.Open(sessionID)
+	if errors.Is(err, fs.ErrNotExist) && s.searchPeers(w, r) {
+		return
+	}
 	if errors.Is(err, fs.ErrNotExist) {
 		writeError(w, http.StatusNotFound, "no recording for session "+sessionID)
 		return
@@ -56,6 +62,46 @@ func (s *Server) recording(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/x-asciicast")
 	io.Copy(w, f)
+}
+
+// askPeers passes the request to the replica that ran the session, if that's another one. It
+// returns false if this replica should answer.
+func (s *Server) askPeers(w http.ResponseWriter, r *http.Request, sessionID string) bool {
+	if s.peers == nil || r.Header.Get(PeerHeader) != "" {
+		return false
+	}
+	sess, err := s.store.Get(sessionID)
+	if err != nil || sess.Broker == "" || sess.Broker == s.self {
+		return false // unknown or swept: look here, then everywhere
+	}
+	found, err := s.peers.ask(w, r, s.self, sess.Broker)
+	if err != nil {
+		s.log.Warn("recording on another broker replica unavailable", "session", sessionID, "replica", sess.Broker, "err", err)
+		writeError(w, http.StatusBadGateway, "the recording is on broker replica "+sess.Broker+", which isn't answering; try again later")
+		return true
+	}
+	if !found {
+		writeError(w, http.StatusNotFound, "no recording for session "+sessionID)
+	}
+	return true
+}
+
+// searchPeers asks every other replica for a recording this one hasn't got.
+func (s *Server) searchPeers(w http.ResponseWriter, r *http.Request) bool {
+	if s.peers == nil || r.Header.Get(PeerHeader) != "" {
+		return false
+	}
+	for _, name := range s.peers.others(s.self) {
+		found, err := s.peers.ask(w, r, s.self, name)
+		if err != nil {
+			s.log.Warn("broker replica unavailable while looking for a recording", "replica", name, "err", err)
+			continue
+		}
+		if found {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) mayViewRecording(ctx context.Context, id Identity, sessionID string) (bool, error) {

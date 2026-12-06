@@ -35,8 +35,8 @@ See [docs/install.md](docs/install.md) for kind, GKE, EKS and AKS.
 ## Status
 ostiara is early (v0.2.0). It's tested end to end on kind and on a live GKE cluster (1.36);
 EKS and AKS are documented but not yet tested on live clusters, and Teams notifications are
-untested. Sessions are kept
-in memory, so run a single broker replica. Found a way around it? Please report it privately,
+untested. The broker runs as two replicas that share sessions through the cluster, so a
+restart or upgrade doesn't drop pending approvals or open shells. Found a way around it? Please report it privately,
 see [SECURITY.md](SECURITY.md).
 
 ## Roadmap
@@ -80,7 +80,7 @@ internal/policy/          approval rules: who, how many, tickets, solo on-call
 internal/notify/          Slack and Teams messages about requests and decisions
 internal/client/          the CLI's HTTP client for the broker
 internal/kube/            Kubernetes client + exec stream
-deploy/broker.yaml        in-cluster broker: ServiceAccount, RBAC, Deployment, NetworkPolicy
+deploy/broker.yaml        in-cluster broker: ServiceAccount, RBAC, Session CRD, StatefulSet, NetworkPolicy
 deploy/broker-namespace.yaml  lets the broker exec in one namespace (copy per namespace)
 deploy/audit-policy.yaml  Kubernetes audit rules for pod access and RBAC changes
 deploy/break-glass.yaml   emergency exec role, bound only during an incident
@@ -205,8 +205,9 @@ secret (password, token, key, …) and any password inside a URL, before the out
 screen or the recording. Redaction works by pattern, so keep sensitive actions on `required`.
 
 ## Session recording
-The broker records what every exec session prints into the `ostiara-recordings` volume, as
-[asciicast](https://docs.asciinema.org/manual/asciicast/v2/) files. If it can't start a
+The broker records what every exec session prints onto its own disk (one per replica), as
+[asciicast](https://docs.asciinema.org/manual/asciicast/v2/) files. `ostiara replay` finds a
+recording on whichever replica made it. If it can't start a
 recording, it refuses the session. Keystrokes are left out unless you add `-record-input`,
 because they can include passwords typed at prompts that don't echo. Each `session.ended`
 audit event carries the recording's size and sha256, so a recording that was changed later

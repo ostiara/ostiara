@@ -57,6 +57,8 @@ type Session struct {
 	RequiredApprovals int      `json:"requiredApprovals,omitempty"` // distinct approvers needed
 	Approvers         []string `json:"approvers,omitempty"`         // who has approved so far
 	SelfApproved      bool     `json:"selfApproved,omitempty"`      // the requester approved alone (solo on-call)
+
+	Broker string `json:"broker,omitempty"` // the broker replica that ran the shell; its recording is there
 }
 
 // ErrorResponse is the body the broker returns on failure.

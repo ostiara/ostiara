@@ -11,3 +11,28 @@ spec:
   selector: { app: ostiara-broker }
   ports:
     - { name: https, port: {{ .Values.service.port }}, targetPort: https }
+---
+# Each replica's own address, for replicas passing a replay to the one holding the recording.
+apiVersion: v1
+kind: Service
+metadata:
+  name: ostiara-broker-pods
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: { app: ostiara-broker }
+  ports:
+    - { name: https, port: 8080, targetPort: https }
+{{- if gt (int (include "ostiara.replicas" .)) 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: ostiara-broker
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: { app: ostiara-broker }
+{{- end }}

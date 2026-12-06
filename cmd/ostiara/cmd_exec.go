@@ -101,11 +101,16 @@ func requestAndAttach(ctx context.Context, c *client.Client, req api.CreateSessi
 	return nil
 }
 
-// waitForDecision polls every 2s until the session is no longer pending.
+// outageLimit is how long waiting carries on while the broker can't be reached.
+var outageLimit, pollEvery = 2 * time.Minute, 2 * time.Second
+
+// waitForDecision polls every 2s until the session is no longer pending. It rides out a broker
+// restart of up to outageLimit, since the session is kept while the broker is away.
 func waitForDecision(ctx context.Context, c *client.Client, id string) (api.Session, error) {
-	ticker := time.NewTicker(2 * time.Second)
+	ticker := time.NewTicker(pollEvery)
 	defer ticker.Stop()
 
+	var down time.Time // when the broker stopped answering; zero while it answers
 	for {
 		select {
 		case <-ctx.Done():
@@ -114,8 +119,21 @@ func waitForDecision(ctx context.Context, c *client.Client, id string) (api.Sess
 		}
 
 		sess, err := c.GetSession(ctx, id)
+		if errors.Is(err, client.ErrUnavailable) {
+			if down.IsZero() {
+				down = time.Now()
+				fmt.Fprintln(os.Stderr, "   The broker isn't answering; still waiting...")
+			}
+			if time.Since(down) < outageLimit {
+				continue
+			}
+		}
 		if err != nil {
 			return api.Session{}, err
+		}
+		if !down.IsZero() {
+			fmt.Fprintln(os.Stderr, "   Broker back.")
+			down = time.Time{}
 		}
 		if sess.Status != api.StatusPending {
 			return sess, nil
