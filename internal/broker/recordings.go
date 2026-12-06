@@ -40,11 +40,9 @@ func (s *Server) recording(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "viewing recordings needs RBAC verb get on sessions/recording in API group "+RecordingsGroup)
 		return
 	}
-	if s.askPeers(w, r, sessionID) {
-		return
-	}
-	f, err := s.recordings.Open(sessionID)
-	if errors.Is(err, fs.ErrNotExist) && s.searchPeers(w, r) {
+	// The bucket, then this replica's disk, then the replica that ran it, then any replica.
+	f, err := s.recordings.Open(r.Context(), sessionID)
+	if errors.Is(err, fs.ErrNotExist) && (s.askPeers(w, r, sessionID) || s.searchPeers(w, r)) {
 		return
 	}
 	if errors.Is(err, fs.ErrNotExist) {

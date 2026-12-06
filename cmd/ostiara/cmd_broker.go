@@ -42,6 +42,7 @@ func runBroker(args []string) error {
 	notifyDetail := fs.String("notify-detail", "full", "chat messages: full, or minimal (no pods, commands or reasons)")
 	policyFile := fs.String("policy-file", "", "approval rules per namespace (YAML); empty means one approval from anyone but the requester")
 	actionsFile := fs.String("actions-file", "", "catalog of predefined actions (YAML); empty means the built-in ps, df, env")
+	recordingsBucket := fs.String("recordings-bucket", "", "also move finished recordings to this bucket: s3://name?region=..., gs://name or azblob://container (needs the container image's build)")
 	recordingMax := fs.Int64("recording-max-bytes", recording.DefaultLimit, "cap per recording; longer sessions are cut off and marked truncated")
 	checkpointEvery := fs.Duration("audit-checkpoint-interval", time.Minute, "how often to publish the audit log's head to the Kubernetes audit log (0 turns it off)")
 	checkpointNS := fs.String("audit-checkpoint-namespace", "", "namespace for checkpoint leases (default: the broker's own, or ostiara-system)")
@@ -95,9 +96,12 @@ func runBroker(args []string) error {
 	if err != nil {
 		return err
 	}
-	recordings, err := openRecordings(*recordingsDir, *recordingMax)
+	recordings, err := openRecordings(*recordingsDir, *recordingMax, *recordingsBucket)
 	if err != nil {
 		return err
+	}
+	if recordings != nil && recordings.Bucket != nil {
+		defer recordings.Bucket.Close()
 	}
 	if recordings == nil {
 		logger.Warn("sessions aren't recorded; set -recordings-dir to keep what was done in each shell")
@@ -140,12 +144,13 @@ func runBroker(args []string) error {
 	defer func() { cpStop(); <-checkpointsDone }()
 
 	go sweepSessions(ctx, logger, store, *retention)
+	go brokerSrv.ShipRecordings(ctx, time.Minute)
 
 	errCh := make(chan error, 1)
 	go func() {
 		logger.Info("broker listening", "addr", *addr, "apiServer", config.Host, "auth", *authMode,
 			"tokenAudience", *audience, "tls", tlsConf != nil, "auditLog", *auditPath,
-			"sessions", *sessionsIn, "replica", *replicaName, "peers", len(peersOf(peers)))
+			"sessions", *sessionsIn, "replica", *replicaName, "peers", len(peersOf(peers)), "recordingsBucket", *recordingsBucket)
 		if tlsConf != nil {
 			errCh <- srv.ListenAndServeTLS("", "")
 		} else {
@@ -375,9 +380,13 @@ func newNotifier(logger *slog.Logger, detail string) (*notify.Dispatcher, error)
 	return d, nil
 }
 
-// openRecordings checks the recordings directory is writable now, rather than at the first session.
-func openRecordings(dir string, limit int64) (*recording.Store, error) {
+// openRecordings checks the recordings directory is writable, and the bucket reachable, now
+// rather than at the first session.
+func openRecordings(dir string, limit int64, bucketURL string) (*recording.Store, error) {
 	if dir == "" {
+		if bucketURL != "" {
+			return nil, errors.New("-recordings-bucket needs -recordings-dir: recordings are written there first")
+		}
 		return nil, nil
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -389,5 +398,19 @@ func openRecordings(dir string, limit int64) (*recording.Store, error) {
 	}
 	probe.Close()
 	os.Remove(probe.Name())
-	return &recording.Store{Dir: dir, Limit: limit}, nil
+	st := &recording.Store{Dir: dir, Limit: limit}
+	if bucketURL != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		b, err := recording.OpenBucket(ctx, bucketURL)
+		if err != nil {
+			return nil, err
+		}
+		if err := b.Check(ctx); err != nil {
+			b.Close()
+			return nil, fmt.Errorf("recordings bucket %s isn't reachable: %w", bucketURL, err)
+		}
+		st.Bucket = b
+	}
+	return st, nil
 }

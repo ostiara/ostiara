@@ -66,6 +66,23 @@ recordings:
   size: 5Gi # per replica: each keeps the recordings of the shells it ran
   storageClass: ""
   recordInput: false # keystrokes can include passwords typed at prompts that don't echo
+  # Move finished recordings to object storage, so any replica can replay them and they
+  # outlive the cluster: s3://name?region=eu-west-1, gs://name or azblob://container.
+  # The broker only adds and reads objects, never overwrites; give it no more than that, and
+  # turn on the bucket's retention lock. Credentials come from workload identity: see
+  # serviceAccount.annotations. Recordings are written to the disk above first.
+  bucket: ""
+
+# The broker's identity in your cloud, for the recordings bucket:
+#   EKS: eks.amazonaws.com/role-arn: arn:aws:iam::111122223333:role/ostiara-recordings
+#   GKE: iam.gke.io/gcp-service-account: ostiara-recordings@PROJECT.iam.gserviceaccount.com
+#        (or none: grant the Kubernetes service account on the bucket directly)
+#   AKS: azure.workload.identity/client-id: <client id>, and podLabels below
+serviceAccount:
+  annotations: {}
+
+# Extra labels on broker pods, e.g. azure.workload.identity/use: "true" on AKS.
+podLabels: {}
 
 # Approval rules (policy.yaml format, see deploy/policy.yaml). Empty: one approval from
 # anyone but the requester.
