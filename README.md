@@ -207,7 +207,9 @@ screen or the recording. Redaction works by pattern, so keep sensitive actions o
 ## Session recording
 The broker records what every exec session prints onto its own disk (one per replica), as
 [asciicast](https://docs.asciinema.org/manual/asciicast/v2/) files. `ostiara replay` finds a
-recording on whichever replica made it. If it can't start a
+recording on whichever replica made it. With `recordings.bucket` set, finished recordings move
+to S3, GCS or Azure Blob instead, where any replica can read them and the broker can't change
+them: see [docs/install.md](docs/install.md#recordings-in-object-storage). If it can't start a
 recording, it refuses the session. Keystrokes are left out unless you add `-record-input`,
 because they can include passwords typed at prompts that don't echo. Each `session.ended`
 audit event carries the recording's size and sha256, so a recording that was changed later
