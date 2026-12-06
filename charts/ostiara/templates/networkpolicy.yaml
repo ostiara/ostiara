@@ -17,6 +17,8 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels: { ostiara.io/broker-access: "true" }
+        - podSelector: # other replicas, passing on a replay
+            matchLabels: { app: ostiara-broker }
         {{- range $cidrs }}
         - ipBlock: { cidr: {{ . }} }
         {{- end }}

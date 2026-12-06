@@ -1,11 +1,14 @@
+# A StatefulSet so each replica keeps its own recordings disk and a stable name, which a
+# session records so `ostiara replay` finds the recording on whichever replica made it.
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: ostiara-broker
   labels: {{- include "ostiara.labels" . | nindent 4 }}
 spec:
-  replicas: 1 # sessions live in memory: exactly one
-  strategy: { type: Recreate }
+  replicas: {{ include "ostiara.replicas" . }}
+  serviceName: ostiara-broker-pods
+  podManagementPolicy: Parallel
   selector:
     matchLabels: { app: ostiara-broker }
   template:
@@ -18,6 +21,13 @@ spec:
         checksum/config: {{ printf "%v%v" .Values.policy .Values.actions | sha256sum | trunc 16 }}
     spec:
       serviceAccountName: ostiara-broker
+      terminationGracePeriodSeconds: {{ add (include "ostiara.drainSeconds" .) 15 }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: { app: ostiara-broker }
       securityContext:
         fsGroup: 65532
         seccompProfile: { type: RuntimeDefault }
@@ -42,8 +52,14 @@ spec:
             - -actions-file=/etc/ostiara/actions/actions.yaml
             - -policy-file=/etc/ostiara/policy/policy.yaml
             - -notify-detail={{ .Values.notify.detail }}
+            - -sessions=kubernetes
+            - -session-retention={{ include "ostiara.retention" . }}
+            - -drain-timeout={{ include "ostiara.drainSeconds" . }}s
+            - -peers={{ include "ostiara.peers" . }}
             - -audit-checkpoint-interval={{ if hasKey .Values.audit "checkpointInterval" }}{{ .Values.audit.checkpointInterval }}{{ else }}1m{{ end }} # 1m for releases upgraded with --reuse-values
           env:
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
             {{- with .Values.notify.existingSecret }}
             - name: OSTIARA_SLACK_WEBHOOK_URL
               valueFrom: { secretKeyRef: { name: {{ . }}, key: slack-webhook-url, optional: true } }
@@ -79,7 +95,19 @@ spec:
           configMap: { name: ostiara-actions, optional: true }
         - name: policy
           configMap: { name: ostiara-policy, optional: true }
-        {{- if .Values.recordings.enabled }}
-        - name: recordings
-          persistentVolumeClaim: { claimName: ostiara-recordings }
+  {{- if .Values.recordings.enabled }}
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain # uninstalling ostiara doesn't delete the evidence
+    whenScaled: Retain
+  volumeClaimTemplates:
+    - metadata:
+        name: recordings
+        labels: {{- include "ostiara.labels" . | nindent 10 }}
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with .Values.recordings.storageClass }}
+        storageClassName: {{ . }}
         {{- end }}
+        resources:
+          requests: { storage: {{ .Values.recordings.size }} }
+  {{- end }}

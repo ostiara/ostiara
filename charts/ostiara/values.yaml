@@ -2,6 +2,16 @@
 # enforce.enabled) nobody else can. Everything else in the cluster is left alone.
 namespaces: []
 
+# Broker replicas. Sessions are kept in the cluster (Session objects), so any replica can
+# serve any request, and a restart or upgrade keeps pending approvals.
+replicas: 2
+# On shutdown or upgrade, how long a replica waits for open shells and port-forwards to end
+# before cutting them. Upgrades replace replicas one at a time.
+drainSeconds: 300
+
+sessions:
+  retention: 168h # how long finished sessions stay listed
+
 image:
   repository: ghcr.io/ostiara/ostiara
   tag: "" # defaults to the chart's appVersion
@@ -53,7 +63,7 @@ networkPolicy:
 
 recordings:
   enabled: true
-  size: 5Gi
+  size: 5Gi # per replica: each keeps the recordings of the shells it ran
   storageClass: ""
   recordInput: false # keystrokes can include passwords typed at prompts that don't echo
 

@@ -109,6 +109,28 @@ roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: ostiara-broker
 subjects:
   - { kind: ServiceAccount, name: ostiara-broker, namespace: {{ .Release.Namespace }} }
 ---
+# Sessions, shared by the broker replicas.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ostiara-broker-sessions
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["ostiara.io"]
+    resources: ["sessions"]
+    verbs: ["get", "list", "create", "update", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ostiara-broker-sessions
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: ostiara-broker-sessions }
+subjects:
+  - { kind: ServiceAccount, name: ostiara-broker, namespace: {{ .Release.Namespace }} }
+---
 # Anyone signed in to the cluster may read how to reach the broker (ostiara connect).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
