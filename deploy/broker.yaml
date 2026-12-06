@@ -146,6 +146,7 @@ spec:
             - -tls-cert=/etc/ostiara/tls/tls.crt
             - -tls-key=/etc/ostiara/tls/tls.key
             - -recordings-dir=/var/lib/ostiara/recordings
+            # - -recordings-bucket=gs://ostiara-recordings # move finished recordings to S3, GCS or Azure Blob: docs/install.md
             - -actions-file=/etc/ostiara/actions/actions.yaml # built-in defaults until deploy/actions.yaml is applied
             - -policy-file=/etc/ostiara/policy/policy.yaml    # one approval from anyone else until deploy/policy.yaml is applied
             - -sessions=kubernetes
