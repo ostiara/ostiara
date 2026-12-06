@@ -72,6 +72,10 @@ func (c *Client) ServerName(name string) {
 }
 
 // unreachable explains a failed connection, with what to do when the broker's certificate isn't trusted.
+// ErrUnavailable marks a failure that may pass: the broker couldn't be reached, or a replica
+// was restarting.
+var ErrUnavailable = errors.New("broker unavailable")
+
 func (c *Client) unreachable(err error) error {
 	var verify *tls.CertificateVerificationError
 	if errors.As(err, &verify) {
@@ -79,7 +83,26 @@ func (c *Client) unreachable(err error) error {
 			"   Run ostiara connect, adding -url %s if you reach the broker this way (e.g. kubectl port-forward),\n"+
 			"   or set OSTIARA_CA to the broker's CA file and OSTIARA_TLS_SERVER_NAME to a name on its certificate", c.BaseURL, verify, c.BaseURL)
 	}
-	return fmt.Errorf("can't reach the broker at %s: %w", c.BaseURL, err)
+	return fmt.Errorf("can't reach the broker at %s: %w%w", c.BaseURL, err, hidden{ErrUnavailable})
+}
+
+// hidden wraps an error for errors.Is without adding to the message.
+type hidden struct{ error }
+
+func (hidden) Error() string   { return "" }
+func (h hidden) Unwrap() error { return h.error }
+
+// statusError reports a failed request, marking the statuses a restarting broker gives.
+func statusError(resp *http.Response) error {
+	err := fmt.Errorf("broker returned %s", resp.Status)
+	if msg := readError(resp.Body); msg != "" {
+		err = errors.New(msg)
+	}
+	switch resp.StatusCode {
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return fmt.Errorf("%w%w", err, hidden{ErrUnavailable})
+	}
+	return err
 }
 
 func (c *Client) tlsConfig() *tls.Config {
@@ -123,10 +146,7 @@ func (c *Client) Recording(ctx context.Context, id string) (io.ReadCloser, error
 	}
 	if resp.StatusCode >= 300 {
 		defer resp.Body.Close()
-		if msg := readError(resp.Body); msg != "" {
-			return nil, errors.New(msg)
-		}
-		return nil, fmt.Errorf("broker returned %s", resp.Status)
+		return nil, statusError(resp)
 	}
 	return resp.Body, nil
 }
@@ -237,10 +257,7 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 300 {
-		if msg := readError(resp.Body); msg != "" {
-			return errors.New(msg)
-		}
-		return fmt.Errorf("broker returned %s", resp.Status)
+		return statusError(resp)
 	}
 	if out == nil {
 		return nil
