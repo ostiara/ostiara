@@ -3,6 +3,7 @@
 package recording
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -10,10 +11,12 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -40,11 +43,15 @@ type Result struct {
 	Truncated bool   `json:"truncated,omitempty"`
 }
 
-// Store keeps recordings as <Dir>/<session id>.cast.
+// Store keeps recordings as <Dir>/<session id>.cast, written as .cast.part until finished.
+// With a Bucket, finished recordings move there.
 type Store struct {
-	Dir   string
-	Limit int64 // 0 means DefaultLimit
+	Dir    string
+	Limit  int64   // 0 means DefaultLimit
+	Bucket *Bucket // nil: recordings stay in Dir
 }
+
+const partial = ".part"
 
 // Path is where a session's recording lives; the id is checked so it can't escape Dir.
 func (s Store) Path(id string) (string, error) {
@@ -60,7 +67,10 @@ func (s Store) Create(id, title string, now time.Time) (*Recorder, error) {
 	if err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if _, err := os.Stat(path); err == nil {
+		return nil, fmt.Errorf("create recording: %s exists", filepath.Base(path))
+	}
+	f, err := os.OpenFile(path+partial, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("create recording: %w", err)
 	}
@@ -68,7 +78,7 @@ func (s Store) Create(id, title string, now time.Time) (*Recorder, error) {
 	if limit <= 0 {
 		limit = DefaultLimit
 	}
-	r := &Recorder{f: f, h: sha256.New(), start: now, now: time.Now, limit: limit, file: filepath.Base(path)}
+	r := &Recorder{f: f, h: sha256.New(), start: now, now: time.Now, limit: limit, file: filepath.Base(path), path: path}
 	r.w = io.MultiWriter(f, r.h)
 	if err := r.line(Header{Version: 2, Width: 80, Height: 24, Timestamp: now.Unix(), Title: title}); err != nil {
 		f.Close()
@@ -77,13 +87,65 @@ func (s Store) Create(id, title string, now time.Time) (*Recorder, error) {
 	return r, nil
 }
 
-// Open reads a recording back.
-func (s Store) Open(id string) (*os.File, error) {
+// Open reads a finished recording back: from the bucket, else from Dir (not shipped yet). A
+// missing one is fs.ErrNotExist.
+func (s Store) Open(ctx context.Context, id string) (io.ReadCloser, error) {
 	path, err := s.Path(id)
 	if err != nil {
 		return nil, err
 	}
+	if s.Bucket != nil {
+		r, err := s.Bucket.Open(ctx, id)
+		if !errors.Is(err, fs.ErrNotExist) {
+			return r, err
+		}
+	}
 	return os.Open(path)
+}
+
+// Recover finishes recordings a crash left partial, so they're kept and shipped.
+func (s Store) Recover() ([]string, error) {
+	parts, err := filepath.Glob(filepath.Join(s.Dir, "*.cast"+partial))
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, p := range parts {
+		final := strings.TrimSuffix(p, partial)
+		if err := os.Rename(p, final); err != nil {
+			return ids, err
+		}
+		ids = append(ids, strings.TrimSuffix(filepath.Base(final), ".cast"))
+	}
+	return ids, nil
+}
+
+// Unshipped lists finished recordings still in Dir.
+func (s Store) Unshipped() ([]string, error) {
+	files, err := filepath.Glob(filepath.Join(s.Dir, "*.cast"))
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, f := range files {
+		if id := strings.TrimSuffix(filepath.Base(f), ".cast"); validID.MatchString(id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
+}
+
+// Ship moves a finished recording to the bucket, then deletes it from Dir.
+func (s Store) Ship(ctx context.Context, id string) (Stored, error) {
+	path, err := s.Path(id)
+	if err != nil {
+		return Stored{}, err
+	}
+	stored, err := s.Bucket.Upload(ctx, id, path)
+	if err != nil {
+		return Stored{}, err
+	}
+	return stored, os.Remove(path)
 }
 
 // Recorder appends events to one recording. Safe for concurrent use.
@@ -99,6 +161,7 @@ type Recorder struct {
 	truncated bool
 	err       error
 	file      string
+	path      string // final path; written at path+".part" until Close
 }
 
 // Output records what the session printed.
@@ -150,7 +213,7 @@ func (r *Recorder) lineLocked(v any) error {
 func (r *Recorder) Close() (Result, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	err := errors.Join(r.err, r.f.Sync(), r.f.Close())
+	err := errors.Join(r.err, r.f.Sync(), r.f.Close(), os.Rename(r.path+partial, r.path))
 	return Result{File: r.file, Bytes: r.written, SHA256: hex.EncodeToString(r.h.Sum(nil)), Truncated: r.truncated}, err
 }
 
