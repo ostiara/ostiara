@@ -25,6 +25,9 @@ func runReplay(args []string) error {
 	if fs.NArg() != 1 {
 		return errors.New("usage: ostiara replay [-speed 1] [-o file] SESSION_ID|FILE.cast")
 	}
+	if *save == "" && *speed <= 0 { // before fetching, which the broker audits as a view
+		return errors.New("-speed must be above 0")
+	}
 	src, err := openRecording(fs.Arg(0))
 	if err != nil {
 		return err
@@ -39,9 +42,6 @@ func runReplay(args []string) error {
 		defer out.Close()
 		_, err = io.Copy(out, src)
 		return err
-	}
-	if *speed <= 0 {
-		return errors.New("-speed must be above 0")
 	}
 	return play(os.Stdout, src, *speed, *idle, time.Sleep)
 }
