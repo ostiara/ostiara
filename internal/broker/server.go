@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -42,6 +43,7 @@ type Server struct {
 	self  string // this replica's name
 	peers *Peers // nil: the only replica
 
+	shipping    sync.Map        // recordings being shipped to the bucket now
 	streams     atomic.Int64    // shells and port-forward connections open now
 	streamCtx   context.Context // cancelled when a drain runs out of time
 	stopStreams context.CancelFunc

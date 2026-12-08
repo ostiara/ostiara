@@ -168,6 +168,9 @@ func (s *Server) attach(w http.ResponseWriter, r *http.Request) {
 		ended.Recording = &result
 	}
 	s.record(ended)
+	if rec != nil && s.recordings.Bucket != nil {
+		go s.ship(sess.ID)
+	}
 	_ = conn.SendJSON(wire.ChanExit, exit)
 }
 

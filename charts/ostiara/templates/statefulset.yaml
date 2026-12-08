@@ -1,3 +1,4 @@
+{{- if and .Values.recordings.bucket (not .Values.recordings.enabled) }}{{ fail "recordings.bucket needs recordings.enabled: recordings are written to disk first" }}{{ end }}
 # A StatefulSet so each replica keeps its own recordings disk and a stable name, which a
 # session records so `ostiara replay` finds the recording on whichever replica made it.
 apiVersion: apps/v1
@@ -16,6 +17,9 @@ spec:
       labels:
         app: ostiara-broker
         {{- include "ostiara.labels" . | nindent 8 }}
+        {{- range $k, $v := .Values.podLabels }}
+        {{ $k }}: {{ $v | quote }}
+        {{- end }}
       annotations:
         # restart when the rules or catalog change in ways a reload wouldn't show
         checksum/config: {{ printf "%v%v" .Values.policy .Values.actions | sha256sum | trunc 16 }}
@@ -45,6 +49,9 @@ spec:
             - -tls-key=/etc/ostiara/tls/tls.key
             {{- if .Values.recordings.enabled }}
             - -recordings-dir=/var/lib/ostiara/recordings
+            {{- with .Values.recordings.bucket }}
+            - -recordings-bucket={{ . }}
+            {{- end }}
             {{- if .Values.recordings.recordInput }}
             - -record-input
             {{- end }}

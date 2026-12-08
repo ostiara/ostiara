@@ -29,3 +29,10 @@ func TestPlay(t *testing.T) {
 		t.Fatal("asciicast v1: want an error")
 	}
 }
+
+func TestReplayRejectsSpeedBeforeFetching(t *testing.T) {
+	err := runReplay([]string{"-speed", "0", "does-not-exist.cast"})
+	if err == nil || !strings.Contains(err.Error(), "-speed") {
+		t.Fatalf("want the -speed error before opening anything, got %v", err)
+	}
+}

@@ -88,6 +88,65 @@ minutes) for open shells and port-forwards to end before cutting them. Upgrades 
 replica at a time, so an upgrade can take that long per replica. While a replica restarts,
 `ostiara exec` keeps waiting for its approval.
 
+### Recordings in object storage
+
+Set `recordings.bucket` and each recording moves to the bucket when its shell ends. Any
+replica can then replay it, it survives the cluster, and with a retention lock nobody can change
+it, the broker included. The broker writes to its disk first, uploads, and deletes its copy once
+the bucket has it. If an upload fails it tries again every minute, and each upload is a
+`recording.stored` audit event with the object's sha256. It only ever adds and reads objects:
+writing over an existing one is refused, so grant it no more than that.
+
+The broker uses the cloud's own workload identity, so there are no keys to manage:
+
+**GKE** (Workload Identity on; GCS)
+
+```bash
+gcloud storage buckets create gs://ostiara-recordings --location=us-central1 --uniform-bucket-level-access --retention-period=1y
+for role in roles/storage.objectCreator roles/storage.objectViewer; do
+  gcloud storage buckets add-iam-policy-binding gs://ostiara-recordings --role=$role \
+    --member=principal://iam.googleapis.com/projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/PROJECT_ID.svc.id.goog/subject/ns/ostiara-system/sa/ostiara-broker
+done
+```
+
+```yaml
+recordings:
+  bucket: gs://ostiara-recordings
+```
+
+**EKS** (S3, with IRSA or EKS Pod Identity): create the bucket with Object Lock and a default
+retention, and a role for `ostiara-system/ostiara-broker` allowing `s3:PutObject` and
+`s3:GetObject` on `arn:aws:s3:::BUCKET/*`, and `s3:ListBucket` on `arn:aws:s3:::BUCKET`
+(without it S3 reports a missing recording as "access denied" instead of "not found").
+
+```yaml
+recordings:
+  bucket: s3://ostiara-recordings?region=eu-west-1
+serviceAccount:
+  annotations:
+    eks.amazonaws.com/role-arn: arn:aws:iam::111122223333:role/ostiara-recordings # IRSA only
+```
+
+**AKS** (Azure Blob, with workload identity): a storage container with a time-based
+immutability policy, a managed identity federated with `ostiara-system/ostiara-broker`, and a
+role on the container that can create and read blobs. The built-in *Storage Blob Data
+Contributor* also deletes; immutability keeps the recordings anyway.
+
+```yaml
+recordings:
+  bucket: azblob://ostiara-recordings?storage_account=ACCOUNT
+serviceAccount:
+  annotations:
+    azure.workload.identity/client-id: CLIENT_ID
+podLabels:
+  azure.workload.identity/use: "true"
+```
+
+S3-compatible stores such as MinIO work too:
+`s3://bucket?endpoint=https://minio.example:9000&use_path_style=true&region=us-east-1`.
+The cloud drivers are in the container image only, not the CLI downloads, which stay a third the
+size. At startup the broker checks it can reach the bucket and won't start if it can't.
+
 Check nothing gets around it, as an admin:
 
 ```bash
