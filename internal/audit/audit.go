@@ -31,6 +31,8 @@ const (
 
 	RecordingViewed = "recording.viewed"
 	RecordingStored = "recording.stored" // moved to the recordings bucket
+
+	Protection = "protection.changed" // an enforced namespace, admission policy or break-glass changed
 )
 
 // Event is one line of the audit log.
@@ -64,6 +66,10 @@ type Event struct {
 	Stored    *recording.Stored `json:"stored,omitempty"`    // recording.stored: the bucket copy
 	BytesIn   int64             `json:"bytesIn,omitempty"`   // forward.closed: client → pod
 	BytesOut  int64             `json:"bytesOut,omitempty"`  // forward.closed: pod → client
+
+	Object string `json:"object,omitempty"` // protection.changed: what changed, e.g. namespace payments
+	Change string `json:"change,omitempty"` // protection.changed: how
+	Tool   string `json:"tool,omitempty"`   // protection.changed: the field manager of the last write, when known
 }
 
 // ForSession fills an event from a session; the caller sets Actor and any result fields.
