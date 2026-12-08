@@ -18,6 +18,11 @@ rules:
     resources:
       - group: admissionregistration.k8s.io
         resources: ["validatingadmissionpolicies", "validatingadmissionpolicybindings"]
+  - level: Request # taking ostiara.io/enforce off a namespace: the body shows the label
+    verbs: ["update", "patch", "delete"]
+    resources:
+      - group: ""
+        resources: ["namespaces"]
   - level: Metadata
     namespaces: ["ostiara-system"]
     verbs: ["create", "update", "patch", "delete"]

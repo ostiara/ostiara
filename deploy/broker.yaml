@@ -115,6 +115,55 @@ roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: ostiara-broker
 subjects:
   - { kind: ServiceAccount, name: ostiara-broker, namespace: ostiara-system }
 ---
+# Watching ostiara's own protection (-watch-protection): enforced namespaces' labels, ostiara's
+# admission policies and bindings, and break-glass. Read-only; one replica at a time holds the lease.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ostiara-broker-watch-protection
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["admissionregistration.k8s.io"]
+    resources: ["validatingadmissionpolicies", "validatingadmissionpolicybindings"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ostiara-broker-watch-protection
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: ostiara-broker-watch-protection }
+subjects:
+  - { kind: ServiceAccount, name: ostiara-broker, namespace: ostiara-system }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ostiara-broker-watch-protection
+  namespace: ostiara-system
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["ostiara-admission"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    resourceNames: ["ostiara-protection"]
+    verbs: ["get", "update"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ostiara-broker-watch-protection
+  namespace: ostiara-system
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: ostiara-broker-watch-protection }
+subjects:
+  - { kind: ServiceAccount, name: ostiara-broker, namespace: ostiara-system }
+---
 # Each replica keeps its own recordings disk; a session records which replica ran it.
 apiVersion: apps/v1
 kind: StatefulSet
@@ -151,6 +200,7 @@ spec:
             - -policy-file=/etc/ostiara/policy/policy.yaml    # one approval from anyone else until deploy/policy.yaml is applied
             - -sessions=kubernetes
             - -drain-timeout=300s
+            - -watch-protection # alert when enforcement is weakened: needs the RBAC above
             - -peers=ostiara-broker-0=ostiara-broker-0.ostiara-broker-pods.ostiara-system.svc:8080,ostiara-broker-1=ostiara-broker-1.ostiara-broker-pods.ostiara-system.svc:8080
           env:
             - name: POD_NAME # this replica's name, as -peers lists it

@@ -155,3 +155,58 @@ metadata:
 roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: ostiara-connect }
 subjects:
   - { apiGroup: rbac.authorization.k8s.io, kind: Group, name: "system:authenticated" }
+{{- if .Values.enforce.enabled }}
+---
+# Watching ostiara's own protection (-watch-protection): enforced namespaces' labels, ostiara's
+# admission policies and bindings, and break-glass. Read-only; one replica at a time holds the lease.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ostiara-broker-watch-protection
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["admissionregistration.k8s.io"]
+    resources: ["validatingadmissionpolicies", "validatingadmissionpolicybindings"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ostiara-broker-watch-protection
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: ostiara-broker-watch-protection }
+subjects:
+  - { kind: ServiceAccount, name: ostiara-broker, namespace: {{ .Release.Namespace }} }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ostiara-broker-watch-protection
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["ostiara-admission"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    resourceNames: ["ostiara-protection"]
+    verbs: ["get", "update"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ostiara-broker-watch-protection
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: ostiara-broker-watch-protection }
+subjects:
+  - { kind: ServiceAccount, name: ostiara-broker, namespace: {{ .Release.Namespace }} }
+{{- end }}
