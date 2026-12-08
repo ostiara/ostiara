@@ -75,6 +75,9 @@ var (
 	gkeMethod   = regexp.MustCompile(`^io\.k8s\.core\.v1\.pods\.(exec|attach|portforward|ephemeralcontainers)\.([a-z]+)$`)
 	gkeResource = regexp.MustCompile(`namespaces/([^/]+)/pods/([^/]+)/`)
 	gkeLease    = regexp.MustCompile(`namespaces/([^/]+)/leases/([^/]+)$`)
+	// gkeObject matches what protection-changed looks at, e.g. io.k8s.core.v1.namespaces.patch.
+	gkeObject = regexp.MustCompile(`^io\.k8s\.(?:core|admissionregistration)\.v1\.(namespaces|configmaps|validatingadmissionpolicies|validatingadmissionpolicybindings)\.([a-z]+)$`)
+	gkeInNS   = regexp.MustCompile(`namespaces/([^/]+)/[^/]+/([^/]+)$`)
 )
 
 func fromGCP(raw json.RawMessage) (k8sEvent, bool) {
@@ -90,6 +93,7 @@ func fromGCP(raw json.RawMessage) (k8sEvent, bool) {
 			Status *struct {
 				Code int `json:"code"`
 			} `json:"status"`
+			Request json.RawMessage `json:"request"`
 		} `json:"protoPayload"`
 	}
 	if json.Unmarshal(raw, &entry) != nil {
@@ -108,6 +112,18 @@ func fromGCP(raw json.RawMessage) (k8sEvent, bool) {
 		}
 		e.Verb = "create"
 		e.ObjectRef = &struct{ Resource, Subresource, Namespace, Name string }{"leases", "", l[1], l[2]}
+		return e, true
+	}
+	if o := gkeObject.FindStringSubmatch(p.MethodName); o != nil {
+		e.Verb = o[2]
+		e.RequestObject = p.Request
+		ref := struct{ Resource, Subresource, Namespace, Name string }{Resource: o[1]}
+		if n := gkeInNS.FindStringSubmatch(p.ResourceName); n != nil && o[1] == "configmaps" {
+			ref.Namespace, ref.Name = n[1], n[2]
+		} else {
+			ref.Name = p.ResourceName[strings.LastIndex(p.ResourceName, "/")+1:]
+		}
+		e.ObjectRef = &ref
 		return e, true
 	}
 	m := gkeMethod.FindStringSubmatch(p.MethodName)

@@ -28,7 +28,8 @@ approve their own session or use someone else's, or to view a recording without 
 `bytesIn` and `bytesOut`. When sessions are recorded, `session.ended` carries
 `recording: {file, bytes, sha256, truncated}`. With a recordings bucket, a `recording.stored`
 event follows once it's uploaded, with `stored: {url, bytes, sha256}`. Every view of one is a
-`recording.viewed` event. If the broker
+`recording.viewed` event. A `protection.changed` event records a change to ostiara's own
+protection, with `object`, `change` and, when known, the `tool` that made it (section 5). If the broker
 can't write `session.attached` or `forward.opened`, it refuses to open the connection.
 
 **Ship it off the pod.** A log line that only lives in the broker pod can be lost on restart
@@ -135,6 +136,11 @@ from cron or CI and alert on failure:
 - **`direct-access`**: someone other than the broker exec'd, attached, port-forwarded or added a
   debug container (`kubectl debug`, shown as `debug`).
   That is either break-glass (below) or someone who still has rights they shouldn't.
+- **`protection-changed`**: someone took `ostiara.io/enforce` off a namespace or set it to
+  anything but `true`, changed or deleted one of ostiara's admission policies or bindings
+  (`ostiara-*`), or changed the break-glass ConfigMap. An upgrade shows up here too; anything
+  else deserves a look. Seeing the label needs the request body: the audit policy in
+  `deploy/audit-policy.yaml` logs namespace changes at level `Request`, and GKE logs them anyway.
 
 Limits: the check trusts ostiara's own log for the approvals, so a fully compromised broker
 process could forge matching lines. It catches the more likely case of the broker's token
@@ -162,5 +168,33 @@ kubectl delete rolebinding ostiara-break-glass-<you> -n <namespace>
 
 Every step is visible: the audit policy records changes to the binding and to the
 `ostiara-admission` ConfigMap, each exec shows up as `direct-access` in `ostiara audit check`,
-and `ostiara doctor` warns while the exemption is open. Agree up front who may break the
-glass, and review every use afterwards.
+`ostiara doctor` warns while the exemption is open, and the broker posts to chat the moment it
+opens and closes (section 5). Agree up front who may break the glass, and review every use
+afterwards.
+
+## 5. Changes to the protection itself
+
+A cluster admin can always switch ostiara's protection off: nothing inside a cluster can stop
+someone allowed to delete admission policies. ostiara makes sure it can't happen quietly.
+
+- **The label can't simply be removed.** With `deploy/admission-policy.yaml`, nobody can take
+  `ostiara.io/enforce=true` off a namespace or change it: the policy
+  `ostiara-protect-enforce-label` refuses. To stop enforcing a namespace on purpose, delete
+  that binding, change the label, and apply the file again. (The Helm chart picks namespaces
+  by name in its binding, not by label, so there it's the binding that would change.)
+- **Every change is posted to chat within seconds.** With `-watch-protection` (on in the chart
+  whenever `enforce.enabled`, and in `deploy/broker.yaml`), one broker replica watches and posts a
+  🚨 message and writes a `protection.changed` event when:
+  - an enforced namespace loses its label, or it's set to anything else
+  - an `ostiara-*` admission policy or binding is changed or deleted, including a binding
+    switched from `Deny` to `Warn`
+  - break-glass opens or closes, or its ConfigMap is deleted
+
+  When it starts, and whenever another replica takes over, it also posts what's already wrong:
+  the block policy or its binding missing, or break-glass left open. A watch can't say who made a
+  change, only sometimes the tool (`kubectl-patch`, `helm`); the Kubernetes audit log says who,
+  and `ostiara audit check` lists it as `protection-changed`.
+- **What still gets through.** An admin who deletes the broker, or its access to watch, before
+  anything else stops the alerts too; that gap shows up as missing alerts, and in
+  `ostiara audit check`. So keep standing cluster-admin rights to a few people, grant them just in
+  time where your cloud allows, and ship both audit logs off the cluster as they're written.

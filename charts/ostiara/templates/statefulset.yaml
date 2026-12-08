@@ -63,6 +63,9 @@ spec:
             - -session-retention={{ include "ostiara.retention" . }}
             - -drain-timeout={{ include "ostiara.drainSeconds" . }}s
             - -peers={{ include "ostiara.peers" . }}
+            {{- if .Values.enforce.enabled }}
+            - -watch-protection
+            {{- end }}
             - -audit-checkpoint-interval={{ if hasKey .Values.audit "checkpointInterval" }}{{ .Values.audit.checkpointInterval }}{{ else }}1m{{ end }} # 1m for releases upgraded with --reuse-values
           env:
             - name: POD_NAME

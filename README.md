@@ -141,7 +141,10 @@ kubectl apply -f deploy/admission-policy.yaml       # needs Kubernetes 1.30+
 kubectl label namespace payments ostiara.io/enforce=true
 ```
 Set `validationActions: [Warn, Audit]` in the binding first to see who would be blocked
-without blocking anyone. If its ConfigMap `ostiara-admission` goes missing, the policy
+without blocking anyone. The label itself can't be removed while the file's
+`ostiara-protect-enforce-label` policy is in place, and with `-watch-protection` the broker posts
+to chat the moment anyone changes the policies, the label or break-glass
+([docs/audit.md](docs/audit.md#5-changes-to-the-protection-itself)). If its ConfigMap `ostiara-admission` goes missing, the policy
 blocks everyone, the broker included, rather than no one. Break-glass users and groups go
 in that ConfigMap (see [docs/audit.md](docs/audit.md)).
 

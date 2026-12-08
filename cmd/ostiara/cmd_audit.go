@@ -16,7 +16,7 @@ import (
 )
 
 // errFindings makes `ostiara audit check` exit non-zero, so cron jobs and CI can alert on it.
-var errFindings = errors.New("found pod access that needs review")
+var errFindings = errors.New("found pod access or protection changes that need review")
 
 // runAudit dispatches `ostiara audit <subcommand>`.
 func runAudit(args []string) error {
@@ -141,15 +141,15 @@ func runAuditCheck(args []string, out io.Writer) error {
 		}
 	}
 	if len(findings) == 0 {
-		fmt.Fprintln(out, "✅ Every pod exec, attach and port-forward matches an ostiara approval.")
+		fmt.Fprintln(out, "✅ Every pod exec, attach and port-forward matches an ostiara approval, and ostiara's protection wasn't changed.")
 		return nil
 	}
 
 	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "FINDING\tTIME\tUSER\tPOD\tACCESS\tAUDIT ID")
+	fmt.Fprintln(tw, "FINDING\tTIME\tUSER\tTARGET\tACCESS OR CHANGE\tAUDIT ID")
 	for _, f := range findings {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s/%s\t%s\t%s\n",
-			f.Kind, f.Time.Format(time.RFC3339), f.User, f.Namespace, f.Pod, f.Subresource, f.AuditID)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n",
+			f.Kind, f.Time.Format(time.RFC3339), f.User, f.Target(), f.Subresource, f.AuditID)
 	}
 	tw.Flush()
 	return errFindings
@@ -169,13 +169,13 @@ func postFindings(findings []audit.Finding) error {
 		counts[f.Kind]++
 	}
 	var parts []string
-	for _, k := range []string{audit.UnapprovedBrokerExec, audit.DirectAccess, audit.SelfApproved} {
+	for _, k := range []string{audit.UnapprovedBrokerExec, audit.ProtectionChanged, audit.DirectAccess, audit.SelfApproved} {
 		if counts[k] > 0 {
 			parts = append(parts, fmt.Sprintf("%d %s", counts[k], k))
 		}
 	}
 	icon := "🔎"
-	if counts[audit.UnapprovedBrokerExec] > 0 {
+	if counts[audit.UnapprovedBrokerExec] > 0 || counts[audit.ProtectionChanged] > 0 {
 		icon = "🚨"
 	}
 	d.Notify(notify.Event{Kind: notify.Text, Text: fmt.Sprintf("%s ostiara audit check: %s. Run ostiara audit check for details.", icon, strings.Join(parts, ", "))})

@@ -51,6 +51,7 @@ func runBroker(args []string) error {
 	retention := fs.Duration("session-retention", 7*24*time.Hour, "how long finished sessions stay listed")
 	replicaName := fs.String("replica", os.Getenv("POD_NAME"), "this broker replica's name, as -peers names it")
 	peerList := fs.String("peers", "", "every broker replica as name=host:port, comma-separated, so a replay finds the replica that recorded it")
+	watchProt := fs.Bool("watch-protection", false, "alert in chat and the audit log when an enforced namespace's label, ostiara's admission policies or break-glass change (needs RBAC to watch them)")
 	drainTimeout := fs.Duration("drain-timeout", 30*time.Second, "on shutdown, how long to wait for open shells and port-forwards before cutting them")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -145,6 +146,9 @@ func runBroker(args []string) error {
 
 	go sweepSessions(ctx, logger, store, *retention)
 	go brokerSrv.ShipRecordings(ctx, time.Minute)
+	if *watchProt {
+		go watchProtection(ctx, logger, clientset, *replicaName, auditLog, notifier)
+	}
 
 	errCh := make(chan error, 1)
 	go func() {

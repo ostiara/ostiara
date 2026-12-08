@@ -82,6 +82,38 @@ spec:
     namespaceSelector:
       matchLabels: { kubernetes.io/metadata.name: ostiara-system }
 ---
+# Nobody may take ostiara.io/enforce off a namespace, or set it to anything but "true". To stop
+# enforcing one on purpose, delete this binding, change the label, and apply this file again:
+# with the broker's -watch-protection, each step is posted to chat.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: ostiara-protect-enforce-label
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - { apiGroups: [""], apiVersions: ["v1"], operations: ["UPDATE"], resources: ["namespaces"] }
+  variables:
+    - name: was
+      expression: "has(oldObject.metadata.labels) && 'ostiara.io/enforce' in oldObject.metadata.labels && oldObject.metadata.labels['ostiara.io/enforce'] == 'true'"
+    - name: is
+      expression: "has(object.metadata.labels) && 'ostiara.io/enforce' in object.metadata.labels && object.metadata.labels['ostiara.io/enforce'] == 'true'"
+  validations:
+    - expression: "!variables.was || variables.is"
+      messageExpression: >-
+        'ostiara.io/enforce can\'t be taken off namespace ' + object.metadata.name +
+        ': delete the ostiara-protect-enforce-label binding first, which is alerted'
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: ostiara-protect-enforce-label
+spec:
+  policyName: ostiara-protect-enforce-label
+  validationActions: [Deny]
+---
 # Break-glass: users or groups (comma-separated) who may still get in directly. Keep it empty.
 apiVersion: v1
 kind: ConfigMap
