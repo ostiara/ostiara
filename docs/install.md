@@ -55,6 +55,10 @@ helm install ostiara oci://ghcr.io/ostiara/charts/ostiara \
 `namespaces` is the only required setting: the namespaces ostiara serves. There the broker may
 exec and port-forward, and nobody else can (`enforce.mode=Warn` to see who would be blocked
 first). `developers` gets the `ostiara-developer` role there: see pods and logs, no exec.
+With `enforce.enabled`, the broker also watches that this stays so, and posts to chat the moment
+anyone changes ostiara's admission policies or opens break-glass. For that it may list and watch
+namespaces and admission policies cluster-wide, read-only
+([docs/audit.md](audit.md#5-changes-to-the-protection-itself)).
 
 | Platform | Add | Notes |
 |---|---|---|
