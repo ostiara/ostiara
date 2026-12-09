@@ -1,0 +1,26 @@
+# The API server's audit webhook: it posts audit events to the broker, which alerts in chat on
+# a direct exec, attach, port-forward or kubectl debug. For self-managed control planes; GKE
+# uses a log sink to Pub/Sub instead (docs/audit.md). Put this file on each control-plane node
+# and start kube-apiserver with:
+#   --audit-policy-file=...                with the rules in audit-policy.yaml
+#   --audit-webhook-config-file=/etc/kubernetes/ostiara-audit-webhook.yaml
+#   --audit-webhook-batch-max-wait=1s      the default holds events for up to 30s
+# The broker takes the same token from -audit-webhook-token-file (Helm: alerts.auditWebhookSecret),
+# and its NetworkPolicy must let the control plane in (Helm: networkPolicy.allowCIDRs).
+apiVersion: v1
+kind: Config
+clusters:
+  - name: ostiara
+    cluster:
+      # The broker Service's cluster IP: the API server runs on the host and can't use cluster DNS.
+      server: https://CLUSTER_IP:8080/v1/audit-events # port 443 with the Helm chart
+      tls-server-name: ostiara-broker.ostiara-system.svc
+      certificate-authority: /etc/kubernetes/ostiara-ca.crt # Helm: ca.crt in ConfigMap ostiara-connect; else your broker's CA
+users:
+  - name: kube-apiserver
+    user:
+      token: TOKEN # the token in the broker's Secret
+contexts:
+  - name: default
+    context: { cluster: ostiara, user: kube-apiserver }
+current-context: default

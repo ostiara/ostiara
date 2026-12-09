@@ -1,3 +1,4 @@
+{{- $alerts := .Values.alerts | default dict }} {{- /* nil for releases upgraded with --reuse-values */}}
 {{- if and .Values.recordings.bucket (not .Values.recordings.enabled) }}{{ fail "recordings.bucket needs recordings.enabled: recordings are written to disk first" }}{{ end }}
 # A StatefulSet so each replica keeps its own recordings disk and a stable name, which a
 # session records so `ostiara replay` finds the recording on whichever replica made it.
@@ -66,6 +67,12 @@ spec:
             {{- if .Values.enforce.enabled }}
             - -watch-protection
             {{- end }}
+            {{- if $alerts.auditWebhookSecret }}
+            - -audit-webhook-token-file=/etc/ostiara/audit-webhook/token
+            {{- end }}
+            {{- with $alerts.auditSubscription }}
+            - -audit-subscription={{ . }}
+            {{- end }}
             - -audit-checkpoint-interval={{ if hasKey .Values.audit "checkpointInterval" }}{{ .Values.audit.checkpointInterval }}{{ else }}1m{{ end }} # 1m for releases upgraded with --reuse-values
           env:
             - name: POD_NAME
@@ -95,6 +102,9 @@ spec:
             - { name: tls, mountPath: /etc/ostiara/tls, readOnly: true }
             - { name: actions, mountPath: /etc/ostiara/actions, readOnly: true }
             - { name: policy, mountPath: /etc/ostiara/policy, readOnly: true }
+            {{- if $alerts.auditWebhookSecret }}
+            - { name: audit-webhook, mountPath: /etc/ostiara/audit-webhook, readOnly: true }
+            {{- end }}
             {{- if .Values.recordings.enabled }}
             - { name: recordings, mountPath: /var/lib/ostiara }
             {{- end }}
@@ -105,6 +115,10 @@ spec:
           configMap: { name: ostiara-actions, optional: true }
         - name: policy
           configMap: { name: ostiara-policy, optional: true }
+        {{- with $alerts.auditWebhookSecret }}
+        - name: audit-webhook
+          secret: { secretName: {{ . }}, items: [{ key: token, path: token }] }
+        {{- end }}
   {{- if .Values.recordings.enabled }}
   persistentVolumeClaimRetentionPolicy:
     whenDeleted: Retain # uninstalling ostiara doesn't delete the evidence

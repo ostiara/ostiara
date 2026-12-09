@@ -40,6 +40,7 @@ type CheckOptions struct {
 // k8sEvent is the part of an audit.k8s.io/v1 Event that Check reads.
 type k8sEvent struct {
 	AuditID   string
+	Stage     string // ResponseStarted, ResponseComplete…; empty when the log doesn't say
 	Verb      string
 	User      struct{ Username string }
 	ObjectRef *struct {
@@ -95,20 +96,8 @@ func Check(k8sLog, ostiaraLog io.Reader, opts CheckOptions) ([]Finding, error) {
 			changes = append(changes, f)
 			return
 		}
-		if e.ObjectRef == nil || e.ObjectRef.Resource != "pods" {
+		if _, ok := podAccess(e); !ok {
 			return
-		}
-		switch e.ObjectRef.Subresource {
-		case "exec", "attach", "portforward":
-		case "ephemeralcontainers": // kubectl debug: adding one is a way in, reading them isn't
-			if e.Verb != "update" && e.Verb != "patch" {
-				return
-			}
-		default:
-			return
-		}
-		if e.ResponseStatus != nil && e.ResponseStatus.Code >= 400 && e.ResponseStatus.Code < 500 {
-			return // refused by the API server: nothing was opened
 		}
 		if i, ok := seen[e.AuditID]; ok {
 			// The same request logged at another stage (GKE: start and end of a stream): keep the start.
@@ -127,17 +116,7 @@ func Check(k8sLog, ostiaraLog io.Reader, opts CheckOptions) ([]Finding, error) {
 
 	var findings []Finding
 	for _, a := range accesses {
-		f := Finding{
-			Time:        a.RequestReceivedTimestamp,
-			User:        a.User.Username,
-			Namespace:   a.ObjectRef.Namespace,
-			Pod:         a.ObjectRef.Name,
-			Subresource: a.ObjectRef.Subresource,
-			AuditID:     a.AuditID,
-		}
-		if f.Subresource == "ephemeralcontainers" {
-			f.Subresource = "debug" // the broker never does this, so it's never approved
-		}
+		f, _ := podAccess(a)
 		if a.User.Username != opts.BrokerUser {
 			f.Kind = DirectAccess
 			findings = append(findings, f)
@@ -151,6 +130,30 @@ func Check(k8sLog, ostiaraLog io.Reader, opts CheckOptions) ([]Finding, error) {
 	}
 	slices.SortFunc(changes, func(a, b Finding) int { return a.Time.Compare(b.Time) })
 	return append(append(findings, changes...), selfApproved...), nil
+}
+
+// podAccess recognises a way into a pod that was let through: an exec, attach, port-forward,
+// or a debug container added. The finding's Kind is left for the caller.
+func podAccess(e k8sEvent) (Finding, bool) {
+	if e.ObjectRef == nil || e.ObjectRef.Resource != "pods" {
+		return Finding{}, false
+	}
+	sub := e.ObjectRef.Subresource
+	switch sub {
+	case "exec", "attach", "portforward":
+	case "ephemeralcontainers": // kubectl debug: adding one is a way in, reading them isn't
+		if e.Verb != "update" && e.Verb != "patch" {
+			return Finding{}, false
+		}
+		sub = "debug" // the broker never does this, so it's never approved
+	default:
+		return Finding{}, false
+	}
+	if e.ResponseStatus != nil && e.ResponseStatus.Code >= 400 && e.ResponseStatus.Code < 500 {
+		return Finding{}, false // refused by the API server: nothing was opened
+	}
+	return Finding{Time: e.RequestReceivedTimestamp, User: e.User.Username, Namespace: e.ObjectRef.Namespace,
+		Pod: e.ObjectRef.Name, Subresource: sub, AuditID: e.AuditID}, true
 }
 
 // protectionChange recognises a change that weakens ostiara's protection: the enforce label

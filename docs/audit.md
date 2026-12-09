@@ -167,7 +167,8 @@ kubectl delete rolebinding ostiara-break-glass-<you> -n <namespace>
 ```
 
 Every step is visible: the audit policy records changes to the binding and to the
-`ostiara-admission` ConfigMap, each exec shows up as `direct-access` in `ostiara audit check`,
+`ostiara-admission` ConfigMap, each exec shows up as `direct-access` in `ostiara audit check`
+(and in chat at once, with section 6),
 `ostiara doctor` warns while the exemption is open, and the broker posts to chat the moment it
 opens and closes (section 5). Agree up front who may break the glass, and review every use
 afterwards.
@@ -198,3 +199,63 @@ someone allowed to delete admission policies. ostiara makes sure it can't happen
   anything else stops the alerts too; that gap shows up as missing alerts, and in
   `ostiara audit check`. So keep standing cluster-admin rights to a few people, grant them just in
   time where your cloud allows, and ship both audit logs off the cluster as they're written.
+
+## 6. Alerts within seconds on direct access
+
+`ostiara audit check` finds a direct exec when it runs. The broker can also post it to chat as
+it happens, from the API server's own audit events: every exec, attach, port-forward or
+`kubectl debug` that didn't go through ostiara, matched as `direct-access` is, posted once, with
+the user, the pod and what let it through:
+
+```text
+🚨 Direct exec into payments/web by alice at 10:00:00 UTC, not through ostiara.
+Break-glass is open for user alice. Kubernetes audit ID 51278ba5-….
+```
+
+Refused attempts aren't posted, nor is the broker's own access. Each alert is also an
+`access.direct` event in the ostiara audit log. A `kubectl port-forward` to the broker itself is
+direct access too, so reach it through its load balancer where alerts are on.
+
+**Self-managed control planes (and kind): the API server's audit webhook.** About a second.
+
+```bash
+kubectl -n ostiara-system create secret generic ostiara-audit-webhook \
+  --from-literal=token="$(openssl rand -hex 32)"
+helm upgrade ostiara charts/ostiara --reuse-values \
+  --set alerts.auditWebhookSecret=ostiara-audit-webhook \
+  --set 'networkPolicy.allowCIDRs={<control plane addresses>}'
+```
+
+Without Helm, pass `-audit-webhook-token-file` to the broker with the Secret mounted. Then fill
+in [`deploy/audit-webhook.yaml`](../deploy/audit-webhook.yaml) (the broker Service's cluster IP,
+its CA and the token), put it on each control-plane node, and start kube-apiserver with
+`--audit-webhook-config-file` and `--audit-webhook-batch-max-wait=1s`, alongside the audit
+policy from section 2. Keep the policy's `ResponseStarted` stage: a shell is posted when it opens.
+
+**GKE: a log sink to Pub/Sub.** 10 to 30 seconds in tests, the time Cloud Logging takes to route.
+
+```bash
+P=<project>; C=<cluster>; N=<project number>
+gcloud pubsub topics create ostiara-audit --project $P
+gcloud logging sinks create ostiara-audit pubsub.googleapis.com/projects/$P/topics/ostiara-audit --project $P \
+  --log-filter='resource.type="k8s_cluster" AND resource.labels.cluster_name="'$C'" AND
+    protoPayload.methodName=~"^io\.k8s\.core\.v1\.pods\.(exec|attach|portforward|ephemeralcontainers)\."'
+gcloud pubsub topics add-iam-policy-binding ostiara-audit --project $P --role roles/pubsub.publisher \
+  --member "$(gcloud logging sinks describe ostiara-audit --project $P --format='value(writerIdentity)')"
+gcloud pubsub subscriptions create ostiara-audit --project $P --topic ostiara-audit
+gcloud pubsub subscriptions add-iam-policy-binding ostiara-audit --project $P --role roles/pubsub.subscriber \
+  --member principal://iam.googleapis.com/projects/$N/locations/global/workloadIdentityPools/$P.svc.id.goog/subject/ns/ostiara-system/sa/ostiara-broker
+helm upgrade ostiara charts/ostiara --reuse-values \
+  --set alerts.auditSubscription=gcppubsubv2://projects/$P/subscriptions/ostiara-audit
+```
+
+The broker reaches Pub/Sub with Workload Identity, as for the recordings bucket. Every replica
+reads the one subscription, and each event goes to one of them. The filter passes only pod
+access, a few KB per event, so this stays within Pub/Sub's free tier.
+
+**EKS and AKS:** not yet. Their audit logs reach CloudWatch and Log Analytics, which have no
+direct route to a queue the broker reads; run `ostiara audit check` on a schedule there.
+
+Like the watch in section 5, this tells you after the fact rather than stopping anyone, and an
+admin can switch it off: a deleted sink or a changed API server flag isn't a Kubernetes object
+the broker can watch. `ostiara audit check` on the exported log still finds every access.

@@ -27,7 +27,7 @@ func eachK8sEvent(r io.Reader, fn func(k8sEvent)) error {
 }
 
 // splitJSON returns the JSON objects in data: a top-level array, a CloudWatch {"events": [...]},
-// or one object per line.
+// an EventList's {"items": [...]}, or one object per line.
 func splitJSON(data []byte) []json.RawMessage {
 	trimmed := bytes.TrimSpace(data)
 	var list []json.RawMessage
@@ -36,9 +36,13 @@ func splitJSON(data []byte) []json.RawMessage {
 	}
 	var cw struct {
 		Events []json.RawMessage `json:"events"`
+		Items  []json.RawMessage `json:"items"` // an audit webhook's EventList
 	}
-	if bytes.HasPrefix(trimmed, []byte("{")) && json.Unmarshal(trimmed, &cw) == nil && len(cw.Events) > 0 {
-		return cw.Events
+	if bytes.HasPrefix(trimmed, []byte("{")) && json.Unmarshal(trimmed, &cw) == nil && len(cw.Events)+len(cw.Items) > 0 {
+		return append(cw.Events, cw.Items...)
+	}
+	if bytes.HasPrefix(trimmed, []byte("{")) && json.Valid(trimmed) {
+		return []json.RawMessage{trimmed} // one object, maybe spread over lines
 	}
 	for _, line := range bytes.Split(data, []byte("\n")) {
 		if line = bytes.TrimSpace(line); len(line) > 0 {
@@ -82,8 +86,9 @@ var (
 
 func fromGCP(raw json.RawMessage) (k8sEvent, bool) {
 	var entry struct {
-		InsertID     string    `json:"insertId"`
-		Timestamp    time.Time `json:"timestamp"`
+		InsertID     string                      `json:"insertId"`
+		Timestamp    time.Time                   `json:"timestamp"`
+		Operation    *struct{ First, Last bool } `json:"operation"` // a stream's start and end entries
 		ProtoPayload struct {
 			MethodName         string `json:"methodName"`
 			ResourceName       string `json:"resourceName"`
@@ -101,6 +106,13 @@ func fromGCP(raw json.RawMessage) (k8sEvent, bool) {
 	}
 	p := entry.ProtoPayload
 	e := k8sEvent{AuditID: entry.InsertID, RequestReceivedTimestamp: entry.Timestamp}
+	switch o := entry.Operation; {
+	case o == nil || o.First && o.Last: // one entry for the whole request
+	case o.First:
+		e.Stage = "ResponseStarted"
+	case o.Last:
+		e.Stage = "ResponseComplete"
+	}
 	e.User.Username = strings.TrimSpace(p.AuthenticationInfo.PrincipalEmail)
 	if p.Status != nil && p.Status.Code != 0 {
 		e.ResponseStatus = &struct{ Code int }{httpStatus(p.Status.Code)}
