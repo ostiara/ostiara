@@ -138,3 +138,27 @@ func TestChangedBy(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestWhyAllowed(t *testing.T) {
+	ctx := context.Background()
+	cs := fake.NewClientset(
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments", Labels: map[string]string{EnforceLabel: "true"}}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "scratch"}},
+		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: ParamsName, Namespace: "ostiara-system"}, Data: map[string]string{"exemptUsers": "alice"}},
+	)
+	for ns, want := range map[string]string{
+		"payments": "Break-glass is open for user alice.",
+		"scratch":  "scratch isn't enforced (no ostiara.io/enforce=true label), so nothing blocked it.",
+		"gone":     "",
+	} {
+		if got := WhyAllowed(ctx, cs, "ostiara-system", ns); got != want {
+			t.Errorf("%s: got %q, want %q", ns, got, want)
+		}
+	}
+	cm, _ := cs.CoreV1().ConfigMaps("ostiara-system").Get(ctx, ParamsName, metav1.GetOptions{})
+	cm.Data["exemptUsers"] = ""
+	cs.CoreV1().ConfigMaps("ostiara-system").Update(ctx, cm, metav1.UpdateOptions{})
+	if got := WhyAllowed(ctx, cs, "ostiara-system", "payments"); !strings.Contains(got, "break-glass is closed now") {
+		t.Errorf("closed: %q", got)
+	}
+}

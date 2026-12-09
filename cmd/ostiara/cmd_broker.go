@@ -52,6 +52,9 @@ func runBroker(args []string) error {
 	replicaName := fs.String("replica", os.Getenv("POD_NAME"), "this broker replica's name, as -peers names it")
 	peerList := fs.String("peers", "", "every broker replica as name=host:port, comma-separated, so a replay finds the replica that recorded it")
 	watchProt := fs.Bool("watch-protection", false, "alert in chat and the audit log when an enforced namespace's label, ostiara's admission policies or break-glass change (needs RBAC to watch them)")
+	webhookToken := fs.String("audit-webhook-token-file", "", "accept the API server's audit events at POST /v1/audit-events with this bearer token, and alert in chat on direct pod access")
+	auditSub := fs.String("audit-subscription", "", "read the API server's audit events from this subscription and alert in chat on direct pod access, e.g. gcppubsubv2://projects/p/subscriptions/s (needs the container image's build)")
+	brokerUser := fs.String("broker-user", defaultBrokerUser, "the broker's Kubernetes username, whose pod access isn't direct")
 	drainTimeout := fs.Duration("drain-timeout", 30*time.Second, "on shutdown, how long to wait for open shells and port-forwards before cutting them")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -128,6 +131,20 @@ func runBroker(args []string) error {
 		return err
 	}
 	handler := brokerSrv.Handler()
+	alerts := newAccessAlerts(logger, clientset, *brokerUser, auditLog, notifier)
+	if *webhookToken != "" {
+		token, err := readToken(*webhookToken)
+		if err != nil {
+			return err
+		}
+		if tlsConf == nil {
+			logger.Warn("the audit webhook's token crosses the network unencrypted; set -tls-cert and -tls-key")
+		}
+		mux := http.NewServeMux()
+		mux.Handle("POST /v1/audit-events", alerts.webhook(token))
+		mux.Handle("/", handler)
+		handler = mux
+	}
 
 	srv := &http.Server{
 		Addr:              *addr,
@@ -148,6 +165,9 @@ func runBroker(args []string) error {
 	go brokerSrv.ShipRecordings(ctx, time.Minute)
 	if *watchProt {
 		go watchProtection(ctx, logger, clientset, *replicaName, auditLog, notifier)
+	}
+	if *auditSub != "" {
+		go alerts.subscribe(ctx, *auditSub)
 	}
 
 	errCh := make(chan error, 1)

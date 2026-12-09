@@ -100,7 +100,7 @@ func (w *Watcher) checkNow(policies, bindings, params cache.SharedIndexInformer)
 	if !ok {
 		return
 	}
-	if open := exempt(obj.(*corev1.ConfigMap)); open != "" {
+	if open := Exempt(obj.(*corev1.ConfigMap)); open != "" {
 		w.Report(Change{Object: "break-glass", What: "open for " + open})
 	}
 }
@@ -138,7 +138,7 @@ func (w *Watcher) paramsHandler() cache.ResourceEventHandler {
 	return cache.ResourceEventHandlerDetailedFuncs{
 		UpdateFunc: func(oldObj, newObj any) {
 			old, cur := oldObj.(*corev1.ConfigMap), newObj.(*corev1.ConfigMap)
-			was, now := exempt(old), exempt(cur)
+			was, now := Exempt(old), Exempt(cur)
 			switch {
 			case was == now:
 				return
@@ -154,8 +154,8 @@ func (w *Watcher) paramsHandler() cache.ResourceEventHandler {
 	}
 }
 
-// exempt describes who break-glass lets in, or "" if nobody.
-func exempt(cm *corev1.ConfigMap) string {
+// Exempt describes who break-glass lets in, or "" if nobody.
+func Exempt(cm *corev1.ConfigMap) string {
 	var who []string
 	for _, k := range []struct{ key, label string }{{"exemptUsers", "user"}, {"exemptGroups", "group"}} {
 		var names []string
