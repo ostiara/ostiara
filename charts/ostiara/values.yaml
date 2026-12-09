@@ -99,6 +99,16 @@ audit:
   keySecret: "" # Secret with key=...: signs every audit line (HMAC)
   checkpointInterval: 1m # publish the log's head to the Kubernetes audit log; 0 turns it off
 
+# Alert in chat within seconds on a direct exec, attach, port-forward or kubectl debug, one
+# that didn't go through ostiara, from the API server's audit events. See docs/audit.md.
+alerts:
+  # Self-managed API servers: a Secret with token=... (32+ characters) that the API server's
+  # audit webhook sends. Add the control plane's address to networkPolicy.allowCIDRs.
+  auditWebhookSecret: ""
+  # Or a subscription the cloud's audit log feeds, e.g. gcppubsubv2://projects/P/subscriptions/S
+  # for a GKE log sink to Pub/Sub. The broker needs roles/pubsub.subscriber on it.
+  auditSubscription: ""
+
 # What `ostiara connect` tells clients. Empty: the load balancer's address, or
 # https://localhost:8443 for kubectl port-forward.
 connect:
