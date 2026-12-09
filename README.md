@@ -254,7 +254,9 @@ The broker writes every request, approval, attach and exit as JSON lines
 HMAC; `ostiara audit verify` shows if any line was changed, removed or reordered, and, using the
 checkpoints the broker publishes to the Kubernetes audit log, if the log was rewritten or cut
 short. `ostiara audit check` compares them with the Kubernetes API audit log and flags any pod
-exec, attach, port-forward or debug container that no approval explains.
+exec, attach, port-forward or debug container that no approval explains. Fed the API server's
+audit events (an audit webhook, or a GKE log sink to Pub/Sub), the broker also posts each direct
+one to chat within seconds.
 See [docs/audit.md](docs/audit.md), including the break-glass procedure.
 
 ## Who can reach the broker
