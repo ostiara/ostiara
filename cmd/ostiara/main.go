@@ -29,6 +29,8 @@ Usage:
   ostiara approve SESSION_ID
   ostiara deny SESSION_ID
       Decide on a teammate's request. You can't decide on your own.
+  ostiara chat link CODE
+      Let your Slack account approve and deny as you: get CODE by typing /ostiara link in Slack.
   ostiara version
   ostiara broker [-addr :8080] [-kubeconfig path] [-tls-cert file -tls-key file] [-audit-log path] [-recordings-dir dir]
       Run the broker service (the only thing allowed to exec into pods).
@@ -99,6 +101,8 @@ func run(args []string) error {
 		return runDecide(rest, true)
 	case "deny":
 		return runDecide(rest, false)
+	case "chat":
+		return runChat(rest)
 	case "broker":
 		return runBroker(rest)
 	case "audit":
