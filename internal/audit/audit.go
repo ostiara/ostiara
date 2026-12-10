@@ -34,6 +34,9 @@ const (
 
 	Protection = "protection.changed" // an enforced namespace, admission policy or break-glass changed
 	AccessSeen = "access.direct"      // the Kubernetes audit log showed a way into a pod not through ostiara
+
+	ChatLinked   = "chat.linked"   // a chat account now approves as this Kubernetes user
+	ChatUnlinked = "chat.unlinked" // …and no longer does
 )
 
 // Event is one line of the audit log.
@@ -48,6 +51,7 @@ type Event struct {
 	Access    string    `json:"access,omitempty"` // exec or port-forward
 	Action    string    `json:"action,omitempty"` // the predefined action, if one was used
 	Actor     string    `json:"actor"`            // who did this: requester, approver, or the refused caller
+	Via       string    `json:"via,omitempty"`    // the chat account it came from, e.g. "slack T1.U2 (alice)"
 	Requester string    `json:"requester,omitempty"`
 	Approver  string    `json:"approver,omitempty"`
 	Approvers []string  `json:"approvers,omitempty"`

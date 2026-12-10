@@ -32,7 +32,7 @@ func (s *Server) attach(w http.ResponseWriter, r *http.Request) {
 	}
 	sess, err := s.store.Claim(r.PathValue("id"), user)
 	if err != nil {
-		s.recordRefusal(r.PathValue("id"), user, err)
+		s.recordRefusal(r.PathValue("id"), user, "", err)
 		writeStoreError(w, err)
 		return
 	}

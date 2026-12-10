@@ -28,7 +28,7 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request) {
 	}
 	sess, err := s.store.ClaimForward(r.PathValue("id"), user)
 	if err != nil {
-		s.recordRefusal(r.PathValue("id"), user, err)
+		s.recordRefusal(r.PathValue("id"), user, "", err)
 		writeStoreError(w, err)
 		return
 	}
