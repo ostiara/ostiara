@@ -34,6 +34,7 @@ type Server struct {
 	log       *slog.Logger
 	audit     *audit.Log
 	notifier  Notifier
+	chat      *chat // nil: no chat approvals
 
 	recordings  *recording.Store // nil: sessions aren't recorded
 	recordInput bool
@@ -136,6 +137,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/sessions/{id}/forward", s.forward)
 	mux.HandleFunc("GET /v1/sessions/{id}/recording", s.recording)
 	mux.HandleFunc("GET /v1/actions", s.listActions)
+	mux.HandleFunc("POST /v1/chat/link", s.linkChat)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("ok"))
 	})
@@ -271,39 +273,47 @@ func (s *Server) decide(approve bool) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		user, sessionID := id.Name, r.PathValue("id")
-		current, err := s.store.Get(sessionID)
+		sess, err := s.decideAs(id, r.PathValue("id"), approve, "")
 		if err != nil {
 			writeStoreError(w, err)
 			return
 		}
-		rule := s.rule(current.Namespace)
-		if err := rule.CheckApprover(policy.Identity{Name: id.Name, Groups: id.Groups, Extra: id.Extra}, current.Requester); err != nil {
-			s.recordRefusal(sessionID, user, err)
-			writeStoreError(w, err)
-			return
-		}
-		sess, err := s.store.DecideWith(sessionID, user, approve, rule.SelfApproval)
-		if err != nil {
-			s.recordRefusal(sessionID, user, err)
-			writeStoreError(w, err)
-			return
-		}
-		kind, announced := audit.Denied, notify.Denied
-		switch {
-		case approve && sess.Status == api.StatusPending:
-			kind, announced = audit.ApprovalAdded, notify.ApprovalAdded
-		case approve && sess.SelfApproved:
-			kind, announced = audit.Approved, notify.SelfApproved
-		case approve:
-			kind, announced = audit.Approved, notify.Approved
-		}
-		e := audit.ForSession(kind, sess)
-		e.Actor = user
-		s.record(e)
-		s.announce(announced, sess)
 		writeJSON(w, http.StatusOK, sess)
 	}
+}
+
+// decideAs records id's approval or denial, from the CLI or a chat button (via names which
+// chat account clicked), under the namespace's approval rules.
+func (s *Server) decideAs(id Identity, sessionID string, approve bool, via string) (api.Session, error) {
+	user := id.Name
+	current, err := s.store.Get(sessionID)
+	if err != nil {
+		return api.Session{}, err
+	}
+	rule := s.rule(current.Namespace)
+	if err := rule.CheckApprover(policy.Identity{Name: id.Name, Groups: id.Groups, Extra: id.Extra}, current.Requester); err != nil {
+		s.recordRefusal(sessionID, user, via, err)
+		return api.Session{}, err
+	}
+	sess, err := s.store.DecideWith(sessionID, user, approve, rule.SelfApproval)
+	if err != nil {
+		s.recordRefusal(sessionID, user, via, err)
+		return api.Session{}, err
+	}
+	kind, announced := audit.Denied, notify.Denied
+	switch {
+	case approve && sess.Status == api.StatusPending:
+		kind, announced = audit.ApprovalAdded, notify.ApprovalAdded
+	case approve && sess.SelfApproved:
+		kind, announced = audit.Approved, notify.SelfApproved
+	case approve:
+		kind, announced = audit.Approved, notify.Approved
+	}
+	e := audit.ForSession(kind, sess)
+	e.Actor, e.Via = user, via
+	s.record(e)
+	s.announce(announced, sess)
+	return sess, nil
 }
 
 // Only the CLI attaches, and it sends no Origin; browsers always do, so refuse them.
@@ -362,10 +372,10 @@ func (s *Server) record(e audit.Event) error {
 
 // recordRefusal audits the attempts that matter for security: deciding your own
 // session, or using someone else's.
-func (s *Server) recordRefusal(id, user string, err error) {
+func (s *Server) recordRefusal(id, user, via string, err error) {
 	if errors.Is(err, ErrSelfApproval) || errors.Is(err, ErrNotRequester) ||
 		errors.Is(err, policy.ErrSelf) || errors.Is(err, policy.ErrNotApprover) || errors.Is(err, ErrAlreadyVoted) {
-		s.record(audit.Event{Kind: audit.Refused, Session: id, Actor: user, Error: err.Error()})
+		s.record(audit.Event{Kind: audit.Refused, Session: id, Actor: user, Via: via, Error: err.Error()})
 	}
 }
 

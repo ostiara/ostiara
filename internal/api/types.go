@@ -59,6 +59,19 @@ type Session struct {
 	SelfApproved      bool     `json:"selfApproved,omitempty"`      // the requester approved alone (solo on-call)
 
 	Broker string `json:"broker,omitempty"` // the broker replica that ran the shell; its recording is there
+
+	ChatMessage string `json:"chatMessage,omitempty"` // the Slack request message, "channel/ts", updated on decisions
+}
+
+// ChatLinkRequest links the caller's Kubernetes identity to the chat account that was given Code.
+type ChatLinkRequest struct {
+	Code string `json:"code"`
+}
+
+// ChatLinkResponse says which chat account is now linked, and until when.
+type ChatLinkResponse struct {
+	ChatUser  string    `json:"chatUser"`
+	ExpiresAt time.Time `json:"expiresAt"`
 }
 
 // ErrorResponse is the body the broker returns on failure.

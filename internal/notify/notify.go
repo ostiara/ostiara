@@ -1,5 +1,5 @@
-// Package notify tells a team's chat about access requests and decisions. It only announces:
-// approving still happens with `ostiara approve`, checked against Kubernetes identity.
+// Package notify tells a team's chat about access requests and decisions. Through a Slack app
+// it also takes Approve and Deny clicks, which the broker checks as it does `ostiara approve`.
 package notify
 
 import (

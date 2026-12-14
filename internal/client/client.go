@@ -179,6 +179,13 @@ func (c *Client) Decide(ctx context.Context, id string, approve bool) (api.Sessi
 	return sess, err
 }
 
+// LinkChat links the chat account that was shown code to the caller's identity.
+func (c *Client) LinkChat(ctx context.Context, code string) (api.ChatLinkResponse, error) {
+	var out api.ChatLinkResponse
+	err := c.do(ctx, http.MethodPost, "/v1/chat/link", api.ChatLinkRequest{Code: code}, &out)
+	return out, err
+}
+
 // Attach opens the live WebSocket for an approved session.
 func (c *Client) Attach(ctx context.Context, id string) (*wire.Conn, error) {
 	ws, err := c.dialSession(ctx, id, "attach")
