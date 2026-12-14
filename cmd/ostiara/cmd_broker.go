@@ -55,6 +55,7 @@ func runBroker(args []string) error {
 	webhookToken := fs.String("audit-webhook-token-file", "", "accept the API server's audit events at POST /v1/audit-events with this bearer token, and alert in chat on direct pod access")
 	auditSub := fs.String("audit-subscription", "", "read the API server's audit events from this subscription and alert in chat on direct pod access, e.g. gcppubsubv2://projects/p/subscriptions/s (needs the container image's build)")
 	brokerUser := fs.String("broker-user", defaultBrokerUser, "the broker's Kubernetes username, whose pod access isn't direct")
+	chatLinkTTL := fs.Duration("chat-link-ttl", 30*24*time.Hour, "how long a Slack account linked with ostiara chat link may approve before it must be linked again")
 	drainTimeout := fs.Duration("drain-timeout", 30*time.Second, "on shutdown, how long to wait for open shells and port-forwards before cutting them")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -96,7 +97,15 @@ func runBroker(args []string) error {
 	}
 	defer closeAudit()
 
-	notifier, err := newNotifier(logger, *notifyDetail)
+	slackApp, slackAppToken, err := slackAppFromEnv()
+	if err != nil {
+		return err
+	}
+	var extra []notify.Sender
+	if slackApp != nil {
+		extra = append(extra, slackApp)
+	}
+	notifier, err := newNotifier(logger, *notifyDetail, extra...)
 	if err != nil {
 		return err
 	}
@@ -127,6 +136,14 @@ func runBroker(args []string) error {
 		return err
 	}
 	brokerSrv.WithReplicas(*replicaName, peers)
+	if slackApp != nil && slackApp.Buttons {
+		links, err := newChatLinks(*sessionsIn, *sessionsNS, clientset)
+		if err != nil {
+			return err
+		}
+		brokerSrv.WithChat(links, slackApp, *chatLinkTTL)
+		slackApp.Remember = brokerSrv.SetChatMessage
+	}
 	if _, err := brokerSrv.WithPolicy(*policyFile); err != nil {
 		return err
 	}
@@ -169,6 +186,9 @@ func runBroker(args []string) error {
 	if *auditSub != "" {
 		go alerts.subscribe(ctx, *auditSub)
 	}
+	if slackApp != nil && slackApp.Buttons {
+		go slackApp.Listen(ctx, slackAppToken, brokerSrv, logger)
+	}
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -198,6 +218,25 @@ func runBroker(args []string) error {
 		}
 		return err
 	}
+}
+
+// newChatLinks keeps Slack links where the sessions are: in memory, or in a ConfigMap that
+// every replica shares, which must exist (deploy/broker.yaml and the chart create it).
+func newChatLinks(sessions, namespace string, clientset kubernetes.Interface) (broker.LinkStore, error) {
+	if sessions == "memory" {
+		return &broker.MemoryLinks{}, nil
+	}
+	ns := namespace
+	if ns == "" {
+		ns = kube.OwnNamespace("ostiara-system")
+	}
+	links := &broker.ConfigMapLinks{Client: clientset, Namespace: ns}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := links.Read(ctx); err != nil {
+		return nil, fmt.Errorf("slack approvals keep links in ConfigMap %s/%s, which the broker can't read: %w", ns, broker.ChatLinksConfigMap, err)
+	}
+	return links, nil
 }
 
 // newSessionStore keeps sessions in memory, or in Session objects that every replica shares.
@@ -363,8 +402,29 @@ func newBrokerServer(store *broker.Store, auth broker.Authenticator, clientset k
 	return srv
 }
 
-// newNotifier reads webhook URLs from the environment (mount them from a Secret); none set means no chat.
-func newNotifier(logger *slog.Logger, detail string) (*notify.Dispatcher, error) {
+// slackAppFromEnv reads a Slack app's bot token and channel, and its app-level token for
+// buttons, from the environment (mount them from a Secret); nil if no bot token is set.
+func slackAppFromEnv() (*notify.SlackApp, string, error) {
+	bot := strings.TrimSpace(os.Getenv("OSTIARA_SLACK_BOT_TOKEN"))
+	if bot == "" {
+		return nil, "", nil
+	}
+	channel := strings.TrimSpace(os.Getenv("OSTIARA_SLACK_CHANNEL"))
+	appToken := strings.TrimSpace(os.Getenv("OSTIARA_SLACK_APP_TOKEN"))
+	switch {
+	case !strings.HasPrefix(bot, "xoxb-"):
+		return nil, "", errors.New("OSTIARA_SLACK_BOT_TOKEN must be the app's bot token (xoxb-…)") // don't echo it
+	case channel == "":
+		return nil, "", errors.New("OSTIARA_SLACK_CHANNEL must name the channel to post in, by ID (e.g. C0123456789)")
+	case appToken != "" && !strings.HasPrefix(appToken, "xapp-"):
+		return nil, "", errors.New("OSTIARA_SLACK_APP_TOKEN must be the app-level token (xapp-…)")
+	}
+	return &notify.SlackApp{BotToken: bot, Channel: channel, Buttons: appToken != ""}, appToken, nil
+}
+
+// newNotifier reads webhook URLs from the environment (mount them from a Secret), and adds
+// extra senders such as a Slack app; none means no chat.
+func newNotifier(logger *slog.Logger, detail string, extra ...notify.Sender) (*notify.Dispatcher, error) {
 	if detail != "full" && detail != "minimal" {
 		return nil, fmt.Errorf("-notify-detail must be full or minimal, got %q", detail)
 	}
@@ -389,6 +449,7 @@ func newNotifier(logger *slog.Logger, detail string) (*notify.Dispatcher, error)
 		}
 		senders = append(senders, w.make(raw))
 	}
+	senders = append(senders, extra...)
 	if len(senders) == 0 {
 		return nil, nil
 	}

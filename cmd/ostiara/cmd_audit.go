@@ -157,12 +157,21 @@ func runAuditCheck(args []string, out io.Writer) error {
 
 // postFindings sends one summary message; details stay in the report, not in chat.
 func postFindings(findings []audit.Finding) error {
-	d, err := newNotifier(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})), "full")
+	app, _, err := slackAppFromEnv()
+	if err != nil {
+		return err
+	}
+	var extra []notify.Sender
+	if app != nil {
+		app.Buttons = false
+		extra = append(extra, app)
+	}
+	d, err := newNotifier(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})), "full", extra...)
 	if err != nil {
 		return err
 	}
 	if d == nil {
-		return errors.New("-notify needs OSTIARA_SLACK_WEBHOOK_URL or OSTIARA_TEAMS_WEBHOOK_URL")
+		return errors.New("-notify needs OSTIARA_SLACK_WEBHOOK_URL, OSTIARA_TEAMS_WEBHOOK_URL or OSTIARA_SLACK_BOT_TOKEN with OSTIARA_SLACK_CHANNEL")
 	}
 	counts := map[string]int{}
 	for _, f := range findings {

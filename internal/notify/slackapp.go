@@ -23,6 +23,7 @@ type SlackApp struct {
 	Channel  string // channel ID, e.g. C0123456789
 	API      string // default SlackAPI
 	Client   *http.Client
+	Buttons  bool // offer Approve and Deny; needs Listen running, or clicks go nowhere
 
 	// Remember is told where a request's message is ("channel/ts"), so a later decision, made
 	// on any broker replica, updates it.
@@ -33,7 +34,7 @@ func (*SlackApp) Name() string { return "slack-app" }
 
 func (s *SlackApp) Send(ctx context.Context, e Event) error {
 	m := summarize(e)
-	msg := map[string]any{"text": slackText(m), "blocks": slackBlocks(e, m)}
+	msg := map[string]any{"text": slackText(m), "blocks": slackBlocks(e, m, s.Buttons)}
 	if e.Kind != Requested && e.Kind != Text {
 		if ch, ts, ok := strings.Cut(e.Session.ChatMessage, "/"); ok {
 			msg["channel"], msg["ts"] = ch, ts
@@ -71,9 +72,12 @@ const (
 )
 
 // slackBlocks lays out a message, with Approve and Deny while the session still needs approvals.
-func slackBlocks(e Event, m summary) []map[string]any {
+func slackBlocks(e Event, m summary, buttons bool) []map[string]any {
 	blocks := []map[string]any{{"type": "section", "text": mrkdwn(slackText(summary{Title: m.Title, Facts: m.Facts}))}}
-	if e.Kind != Requested && e.Kind != ApprovalAdded {
+	if !buttons && m.Footer != "" {
+		return append(blocks, map[string]any{"type": "context", "elements": []map[string]any{mrkdwn(slackCode(m.Footer))}})
+	}
+	if !buttons || e.Kind != Requested && e.Kind != ApprovalAdded {
 		return blocks
 	}
 	id := e.Session.ID
