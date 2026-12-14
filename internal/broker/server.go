@@ -138,6 +138,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/sessions/{id}/recording", s.recording)
 	mux.HandleFunc("GET /v1/actions", s.listActions)
 	mux.HandleFunc("POST /v1/chat/link", s.linkChat)
+	mux.HandleFunc("DELETE /v1/chat/link", s.unlinkChat)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("ok"))
 	})
@@ -291,6 +292,10 @@ func (s *Server) decideAs(id Identity, sessionID string, approve bool, via strin
 		return api.Session{}, err
 	}
 	rule := s.rule(current.Namespace)
+	if via != "" && rule.NoChatApproval {
+		s.recordRefusal(sessionID, user, via, policy.ErrNoChat)
+		return api.Session{}, policy.ErrNoChat
+	}
 	if err := rule.CheckApprover(policy.Identity{Name: id.Name, Groups: id.Groups, Extra: id.Extra}, current.Requester); err != nil {
 		s.recordRefusal(sessionID, user, via, err)
 		return api.Session{}, err
@@ -374,7 +379,8 @@ func (s *Server) record(e audit.Event) error {
 // session, or using someone else's.
 func (s *Server) recordRefusal(id, user, via string, err error) {
 	if errors.Is(err, ErrSelfApproval) || errors.Is(err, ErrNotRequester) ||
-		errors.Is(err, policy.ErrSelf) || errors.Is(err, policy.ErrNotApprover) || errors.Is(err, ErrAlreadyVoted) {
+		errors.Is(err, policy.ErrSelf) || errors.Is(err, policy.ErrNotApprover) || errors.Is(err, ErrAlreadyVoted) ||
+		errors.Is(err, policy.ErrNoChat) {
 		s.record(audit.Event{Kind: audit.Refused, Session: id, Actor: user, Via: via, Error: err.Error()})
 	}
 }
@@ -403,7 +409,7 @@ func writeStoreError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, ErrNotFound):
 		status = http.StatusNotFound
-	case errors.Is(err, ErrSelfApproval), errors.Is(err, ErrNotRequester), errors.Is(err, policy.ErrSelf), errors.Is(err, policy.ErrNotApprover):
+	case errors.Is(err, ErrSelfApproval), errors.Is(err, ErrNotRequester), errors.Is(err, policy.ErrSelf), errors.Is(err, policy.ErrNotApprover), errors.Is(err, policy.ErrNoChat):
 		status = http.StatusForbidden
 	case errors.Is(err, ErrNotPending), errors.Is(err, ErrNotAttachable), errors.Is(err, ErrWrongKind), errors.Is(err, ErrAlreadyVoted):
 		status = http.StatusConflict

@@ -31,6 +31,8 @@ Usage:
       Decide on a teammate's request. You can't decide on your own.
   ostiara chat link CODE
       Let your Slack account approve and deny as you: get CODE by typing /ostiara link in Slack.
+  ostiara chat unlink
+      Stop every Slack account linked to you from approving as you.
   ostiara version
   ostiara broker [-addr :8080] [-kubeconfig path] [-tls-cert file -tls-key file] [-audit-log path] [-recordings-dir dir]
       Run the broker service (the only thing allowed to exec into pods).

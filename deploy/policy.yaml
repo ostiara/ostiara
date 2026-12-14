@@ -15,6 +15,7 @@ data:
         approverGroups: ["sre"]   # only they may approve (or deny)
         requireTicket: true       # -reason must mention e.g. INC-123 or a link
         maxWindow: 30m            # shorter port-forwards
+        # noChatApproval: true    # decide with the CLI only, not Slack buttons
         # approverExtra:          # e.g. require a recent MFA sign-in, if your OIDC setup maps amr
         #   example.com/amr: ["mfa"]
       - namespaces: ["oncall-*"]
