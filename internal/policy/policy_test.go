@@ -109,3 +109,45 @@ func TestCheckApprover(t *testing.T) {
 		t.Error(`"*" should mean: the key is present with any value`)
 	}
 }
+
+func TestCommandRules(t *testing.T) {
+	p, err := load(t, `
+rules:
+  - namespaces: [prod]
+    commands:
+      - {match: '\brm\s+-\S*r', action: approve, reason: recursive delete}
+      - {match: '(?i)\bdrop\s+(table|database)\b', action: deny}
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prod, other := p.For("prod"), p.For("dev")
+	if !prod.Guarded() || other.Guarded() {
+		t.Fatal("only prod is guarded")
+	}
+	for line, want := range map[string]string{
+		"ls -la":                 "",
+		"rm -rf /tmp/x":          "recursive delete",
+		"cd / && rm -fr data":    "recursive delete",
+		"rm file":                "",
+		"drop table users;":      `matches (?i)\bdrop\s+(table|database)\b`,
+		"SELECT 'dropped table'": "",
+	} {
+		got := ""
+		if c := prod.CheckCommand(line); c != nil {
+			got = c.Reason
+		}
+		if got != want {
+			t.Errorf("%q: got %q, want %q", line, got, want)
+		}
+	}
+	for _, bad := range []string{
+		"rules: [{namespaces: [x], commands: [{match: 'rm', action: maybe}]}]",
+		"rules: [{namespaces: [x], commands: [{match: '(', action: deny}]}]",
+		"rules: [{namespaces: [x], commands: [{action: deny}]}]",
+	} {
+		if _, err := load(t, bad); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+}

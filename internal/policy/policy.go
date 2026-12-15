@@ -42,8 +42,39 @@ type Rule struct {
 	// NoChatApproval refuses Approve and Deny clicks from chat here: decide with the CLI.
 	NoChatApproval bool `json:"noChatApproval,omitempty"`
 
+	// Commands guards shells here: each line typed is checked, and the first match decides.
+	Commands []CommandRule `json:"commands,omitempty"`
+
 	ticket *regexp.Regexp
 	window time.Duration
+}
+
+// What a matching command rule does.
+const (
+	CommandDeny    = "deny"    // not run
+	CommandApprove = "approve" // paused until another approver agrees
+)
+
+// CommandRule matches lines typed into a guarded shell.
+type CommandRule struct {
+	Match  string `json:"match"`            // regular expression, found anywhere in the line
+	Action string `json:"action"`           // deny or approve
+	Reason string `json:"reason,omitempty"` // shown to the user, the approver and the audit log
+
+	re *regexp.Regexp
+}
+
+// Guarded says whether shells here are checked line by line.
+func (r Rule) Guarded() bool { return len(r.Commands) > 0 }
+
+// CheckCommand returns the first command rule that matches line, or nil if it may run.
+func (r Rule) CheckCommand(line string) *CommandRule {
+	for i := range r.Commands {
+		if r.Commands[i].re.MatchString(line) {
+			return &r.Commands[i]
+		}
+	}
+	return nil
 }
 
 // Policy is the default rule plus namespace rules; the first matching rule wins.
@@ -119,6 +150,18 @@ func (r *Rule) prepare(name string) error {
 		return fmt.Errorf("%s: ticketPattern: %w", name, err)
 	}
 	r.ticket = re
+	for i := range r.Commands {
+		c := &r.Commands[i]
+		if c.Action != CommandDeny && c.Action != CommandApprove {
+			return fmt.Errorf("%s: command %d: action must be deny or approve, got %q", name, i, c.Action)
+		}
+		if c.re, err = regexp.Compile(c.Match); err != nil || c.Match == "" {
+			return fmt.Errorf("%s: command %d: match must be a regular expression: %v", name, i, err)
+		}
+		if c.Reason == "" {
+			c.Reason = "matches " + c.Match
+		}
+	}
 	r.window = time.Hour
 	if r.MaxWindow != "" {
 		d, err := time.ParseDuration(r.MaxWindow)
