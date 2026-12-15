@@ -16,6 +16,9 @@ data:
         requireTicket: true       # -reason must mention e.g. INC-123 or a link
         maxWindow: 30m            # shorter port-forwards
         # noChatApproval: true    # decide with the CLI only, not Slack buttons
+        # commands:               # guarded shells: each line is checked (docs/guarded-shell.md)
+        #   - {match: '\brm\s+-\S*[rR]', action: approve, reason: recursive delete}
+        #   - {match: '(?i)\bdrop\s+(table|database)\b', action: deny, reason: no dropping data}
         # approverExtra:          # e.g. require a recent MFA sign-in, if your OIDC setup maps amr
         #   example.com/amr: ["mfa"]
       - namespaces: ["oncall-*"]
