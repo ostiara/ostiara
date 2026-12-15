@@ -18,6 +18,7 @@ import (
 
 	"github.com/ostiara/ostiara/internal/api"
 	"github.com/ostiara/ostiara/internal/audit"
+	"github.com/ostiara/ostiara/internal/notify"
 )
 
 func guardServer(t *testing.T) (*Server, http.Handler, *syncBuffer) {
@@ -193,5 +194,35 @@ func TestGuardLines(t *testing.T) {
 	}
 	if n := strings.Count(log, `"event":"command.denied"`); n != 5 {
 		t.Errorf("want 5 command.denied (rule, teammate, gave up, timeout, last line), got %d", n)
+	}
+}
+
+func TestGuardApprovedFromSlack(t *testing.T) {
+	srv, h, auditBuf := guardServer(t)
+	srv.WithChat(&MemoryLinks{}, nil, time.Hour)
+	bob := notify.SlackUser{Team: "T1", ID: "UB", Name: "bob"}
+	link(t, srv, h, bob, "bob:sre")
+	_, sess, _ := call(h, "POST", "/v1/sessions", "alice:dev", `{"namespace":"prod","pod":"p","reason":"INC-1"}`)
+
+	var shell, say syncBuffer
+	g := newGuard(srv, sess, "alice", &shell, &say)
+	g.poll = 10 * time.Millisecond
+	go func() {
+		for range 200 {
+			if p, _ := srv.store.List(api.StatusPending); len(p) > 0 && p[0].Kind == api.KindCommand {
+				if r := srv.SlackAction(context.Background(), bob, p[0].ID, true); r != "" {
+					t.Errorf("click: %q", r)
+				}
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+	g.write(context.Background(), []byte("rm -r /tmp/cache\n"))
+	if shell.String() != "rm -r /tmp/cache\n" {
+		t.Fatalf("not run after the Slack approval: %q / %q", shell.String(), say.String())
+	}
+	if !strings.Contains(auditBuf.String(), `"via":"slack T1.UB (bob)"`) || !strings.Contains(auditBuf.String(), `"event":"command.approved"`) {
+		t.Fatalf("audit: %s", auditBuf)
 	}
 }
