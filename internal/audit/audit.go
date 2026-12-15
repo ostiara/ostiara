@@ -35,6 +35,10 @@ const (
 	Protection = "protection.changed" // an enforced namespace, admission policy or break-glass changed
 	AccessSeen = "access.direct"      // the Kubernetes audit log showed a way into a pod not through ostiara
 
+	CommandAllowed  = "command.allowed"  // a line in a guarded shell matched no rule and ran
+	CommandDenied   = "command.denied"   // …was stopped by a rule, an approver, or no answer in time
+	CommandApproved = "command.approved" // …needed another approval, got it, and ran
+
 	ChatLinked   = "chat.linked"   // a chat account now approves as this Kubernetes user
 	ChatUnlinked = "chat.unlinked" // …and no longer does
 )
@@ -77,6 +81,8 @@ type Event struct {
 	Tool   string `json:"tool,omitempty"`   // protection.changed: the field manager of the last write, when known
 
 	AuditID string `json:"auditID,omitempty"` // access.direct: the Kubernetes audit event
+
+	Rule string `json:"rule,omitempty"` // command.*: why a command rule flagged the line
 }
 
 // ForSession fills an event from a session; the caller sets Actor and any result fields.

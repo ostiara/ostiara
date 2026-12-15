@@ -33,7 +33,37 @@ func summarize(e Event) summary {
 	if reason == "" {
 		reason = "(none given)"
 	}
+	if s.Kind == api.KindCommand {
+		access = "command: " + strings.Join(s.Command, " ")
+	}
 	facts := [][2]string{{"Requester", s.Requester}, {"Pod", target}, {"Access", access}}
+	if s.Flag != "" {
+		facts = append(facts, [2]string{"Flagged", s.Flag})
+	}
+	if s.Guarded {
+		facts = append(facts, [2]string{"Shell", "guarded: each command is checked"})
+	}
+	if s.Kind == api.KindCommand {
+		switch e.Kind {
+		case Requested:
+			return summary{
+				Title: fmt.Sprintf("⏸️ %s's guarded shell on %s is paused: a command needs another approval", s.Requester, target),
+				Facts: append(facts, [2]string{"Reason", reason}, [2]string{"Shell session", s.Parent},
+					[2]string{"Session", s.ID}),
+				Footer: fmt.Sprintf("ostiara approve %s   (or: ostiara deny %s)", s.ID, s.ID),
+			}
+		case Approved, SelfApproved:
+			return summary{
+				Title: fmt.Sprintf("✅ %s approved %s's command on %s; it runs now", s.Approver, s.Requester, target),
+				Facts: append(facts, [2]string{"Session", s.ID}),
+			}
+		case Denied:
+			return summary{
+				Title: fmt.Sprintf("⛔ %s denied %s's command on %s", s.Approver, s.Requester, target),
+				Facts: append(facts, [2]string{"Session", s.ID}),
+			}
+		}
+	}
 
 	switch e.Kind {
 	case Requested:

@@ -69,6 +69,11 @@ func runDecide(args []string, approve bool) error {
 			len(sess.Approvers), sess.RequiredApprovals, sess.ID, sess.RequiredApprovals-len(sess.Approvers))
 	case approve && sess.SelfApproved:
 		fmt.Printf("🚨 You approved your own session %s (solo on-call). It's flagged for review.\n", sess.ID)
+	case approve && sess.Kind == api.KindCommand:
+		fmt.Printf("✅ Approved: %s's guarded shell on %s/%s runs %q now.\n",
+			sess.Requester, sess.Namespace, sess.Pod, strings.Join(sess.Command, " "))
+	case !approve && sess.Kind == api.KindCommand:
+		fmt.Printf("⛔ Denied: %q won't run in %s's shell, which carries on.\n", strings.Join(sess.Command, " "), sess.Requester)
 	case approve && sess.Kind == api.KindPortForward:
 		fmt.Printf("✅ Approved session %s: %s can now forward to %s/%s:%d until %s.\n",
 			sess.ID, sess.Requester, sess.Namespace, sess.Pod, sess.Port, sess.ExpiresAt.Local().Format("15:04"))
@@ -88,6 +93,12 @@ func describeAccess(s api.Session) string {
 	}
 	if s.Action != "" {
 		return "action: " + s.Action
+	}
+	if s.Kind == api.KindCommand {
+		return "command in shell " + s.Parent + ": " + strings.Join(s.Command, " ")
+	}
+	if s.Flag != "" {
+		return "exec (flagged: " + s.Flag + "): " + strings.Join(s.Command, " ")
 	}
 	return "exec: " + strings.Join(s.Command, " ")
 }

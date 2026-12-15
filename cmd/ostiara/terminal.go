@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 
 	"golang.org/x/term"
@@ -82,6 +83,77 @@ func forwardResizes(ctx context.Context, conn *wire.Conn, fd int) {
 		case <-changed:
 		case <-ctx.Done():
 			return
+		}
+	}
+}
+
+// runGuarded edits each line here and sends it whole, so the broker can check it before the
+// pod sees it. There's no terminal in the pod: full-screen programs and tab completion don't work.
+func runGuarded(ctx context.Context, conn *wire.Conn, prompt string) (int, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	fd := int(os.Stdin.Fd())
+	oldState, err := term.MakeRaw(fd)
+	if err != nil {
+		return 1, fmt.Errorf("setting terminal to raw mode: %w", err)
+	}
+	defer term.Restore(fd, oldState)
+
+	t := term.NewTerminal(struct {
+		io.Reader
+		io.Writer
+	}{os.Stdin, os.Stdout}, prompt)
+	t.AutoCompleteCallback = func(_ string, _ int, key rune) (string, int, bool) {
+		if key == 3 { // Ctrl-C clears the line, as in a shell
+			return "", 0, true
+		}
+		return "", 0, false
+	}
+	go func() {
+		changed := resizeEvents(ctx)
+		for {
+			if width, height, err := term.GetSize(fd); err == nil {
+				t.SetSize(width, height)
+			}
+			select {
+			case <-changed:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	go func() {
+		for {
+			line, err := t.ReadLine()
+			if err != nil { // Ctrl-D on an empty line ends the shell
+				_ = conn.Send(wire.ChanStdinClose, nil)
+				return
+			}
+			if conn.Send(wire.ChanStdin, []byte(line+"\n")) != nil {
+				return
+			}
+		}
+	}()
+
+	for {
+		channel, data, err := conn.Receive()
+		if err != nil {
+			return 1, fmt.Errorf("lost connection to the broker: %w", err)
+		}
+		switch channel {
+		case wire.ChanStdout, wire.ChanStderr:
+			t.Write(data)
+		case wire.ChanExit:
+			var exit wire.Exit
+			if err := json.Unmarshal(data, &exit); err != nil {
+				return 1, fmt.Errorf("bad exit message: %w", err)
+			}
+			t.SetPrompt("")
+			t.Write([]byte("\n"))
+			if exit.Error != "" {
+				return 1, errors.New(exit.Error)
+			}
+			return exit.Code, nil
 		}
 	}
 }

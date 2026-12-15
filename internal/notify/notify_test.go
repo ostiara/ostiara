@@ -164,3 +164,21 @@ func TestTextMessage(t *testing.T) {
 		t.Fatalf("text = %q", got)
 	}
 }
+
+func TestCommandMessages(t *testing.T) {
+	cmd := api.Session{ID: "c1", Requester: "alice", Approver: "bob", CreateSessionRequest: api.CreateSessionRequest{
+		Kind: api.KindCommand, Namespace: "prod", Pod: "db-0", Command: []string{"rm -rf /tmp/x"}, Parent: "s1", Flag: "recursive delete"}}
+	m := summarize(Event{Kind: Requested, Session: cmd})
+	text := slackText(m)
+	for _, want := range []string{"paused", "rm -rf /tmp/x", "recursive delete", "s1", "ostiara approve c1"} {
+		if !strings.Contains(text+m.Footer, want) {
+			t.Errorf("request lacks %q: %s", want, text)
+		}
+	}
+	if m := summarize(Event{Kind: Approved, Session: cmd}); !strings.Contains(m.Title, "runs now") {
+		t.Errorf("approved: %s", m.Title)
+	}
+	if m := summarize(Event{Kind: Denied, Session: cmd}); !strings.Contains(m.Title, "denied alice's command") {
+		t.Errorf("denied: %s", m.Title)
+	}
+}

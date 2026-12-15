@@ -70,6 +70,9 @@ func requestAndAttach(ctx context.Context, c *client.Client, req api.CreateSessi
 		what = "action " + sess.Action
 	}
 	fmt.Fprintf(os.Stderr, "🗝️  Session %s requested: %s/%s → %s\n", sess.ID, sess.Namespace, sess.Pod, what)
+	if sess.Flag != "" {
+		fmt.Fprintf(os.Stderr, "   Flagged for the approver: %s\n", sess.Flag)
+	}
 	if sess.Status == api.StatusPending {
 		fmt.Fprintf(os.Stderr, "   Waiting for a teammate to approve. They can run:\n\n     ostiara approve %s\n\n", sess.ID)
 		if sess, err = waitForDecision(ctx, c, sess.ID); err != nil {
@@ -91,7 +94,14 @@ func requestAndAttach(ctx context.Context, c *client.Client, req api.CreateSessi
 	}
 	defer conn.Close()
 
-	code, err := runTerminal(ctx, conn, tty)
+	var code int
+	if sess.Guarded && tty {
+		fmt.Fprintf(os.Stderr, "🛡️  Guarded shell: ostiara checks each line before %s sees it. No tab completion or\n"+
+			"   full-screen programs; Ctrl-C clears the line, Ctrl-D (or exit) ends the shell.\n", sess.Pod)
+		code, err = runGuarded(ctx, conn, sess.Namespace+"/"+sess.Pod+" $ ")
+	} else {
+		code, err = runTerminal(ctx, conn, tty)
+	}
 	if err != nil {
 		return err
 	}
