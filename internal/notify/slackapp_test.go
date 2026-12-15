@@ -90,7 +90,7 @@ func (f *fakeSlack) waitCall(t *testing.T, prefix string) string {
 func TestSlackAppPostsThenUpdates(t *testing.T) {
 	f := newFakeSlack(t)
 	var remembered string
-	app := &SlackApp{BotToken: "xoxb-1", Channel: "C1", API: f.srv.URL + "/api/",
+	app := &SlackApp{BotToken: "xoxb-1", Channel: "C1", API: f.srv.URL + "/api/", Buttons: true,
 		Remember: func(id, ref string) { remembered = id + " " + ref }}
 	sess := api.Session{ID: "s1", Requester: "alice", CreateSessionRequest: api.CreateSessionRequest{Namespace: "demo", Pod: "web", Command: []string{"sh"}}}
 	if err := app.Send(context.Background(), Event{Kind: Requested, Session: sess}); err != nil {

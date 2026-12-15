@@ -1,0 +1,30 @@
+# Slack app manifest for approving from Slack: at api.slack.com/apps choose
+# "Create New App" > "From a manifest" and paste this. Socket Mode means the broker connects
+# out to Slack, so it needs no public address. See docs/chat.md.
+display_information:
+  name: ostiara
+  description: Approve and deny access to Kubernetes pods
+features:
+  app_home:
+    messages_tab_enabled: true # the broker messages you when your account is linked
+    messages_tab_read_only_enabled: true
+  bot_user:
+    display_name: ostiara
+    always_online: true
+  slash_commands:
+    - command: /ostiara
+      description: Link your Slack account so Approve and Deny count as you
+      usage_hint: link | whoami | unlink
+      should_escape: false
+oauth_config:
+  scopes:
+    bot:
+      - chat:write # post requests, update them, reply to you
+      - commands   # /ostiara
+      - im:write   # tell you when your account is linked
+settings:
+  interactivity:
+    is_enabled: true
+  socket_mode_enabled: true
+  org_deploy_enabled: false
+  token_rotation_enabled: false

@@ -186,6 +186,13 @@ func (c *Client) LinkChat(ctx context.Context, code string) (api.ChatLinkRespons
 	return out, err
 }
 
+// UnlinkChat removes every chat account linked to the caller.
+func (c *Client) UnlinkChat(ctx context.Context) (api.ChatUnlinkResponse, error) {
+	var out api.ChatUnlinkResponse
+	err := c.do(ctx, http.MethodDelete, "/v1/chat/link", nil, &out)
+	return out, err
+}
+
 // Attach opens the live WebSocket for an approved session.
 func (c *Client) Attach(ctx context.Context, id string) (*wire.Conn, error) {
 	ws, err := c.dialSession(ctx, id, "attach")

@@ -68,6 +68,11 @@ type ChatLinkRequest struct {
 	Code string `json:"code"`
 }
 
+// ChatUnlinkResponse lists the chat accounts that no longer act as the caller.
+type ChatUnlinkResponse struct {
+	Removed []string `json:"removed"`
+}
+
 // ChatLinkResponse says which chat account is now linked, and until when.
 type ChatLinkResponse struct {
 	ChatUser  string    `json:"chatUser"`

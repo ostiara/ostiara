@@ -39,6 +39,9 @@ type Rule struct {
 
 	MaxWindow string `json:"maxWindow,omitempty"` // port-forward cap here, e.g. 30m (default 1h)
 
+	// NoChatApproval refuses Approve and Deny clicks from chat here: decide with the CLI.
+	NoChatApproval bool `json:"noChatApproval,omitempty"`
+
 	ticket *regexp.Regexp
 	window time.Duration
 }
@@ -173,6 +176,7 @@ func (r Rule) CheckApprover(id Identity, requester string) error {
 }
 
 var (
+	ErrNoChat      = errors.New("sessions here are decided with ostiara approve / ostiara deny, not from chat")
 	ErrSelf        = errors.New("you can't approve or deny your own session: ask a teammate")
 	ErrNotApprover = errors.New("you can't approve sessions here")
 )

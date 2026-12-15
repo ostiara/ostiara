@@ -91,3 +91,41 @@ data:
   exemptUsers: {{ join "," .Values.enforce.breakGlass.users | quote }}
   exemptGroups: {{ join "," .Values.enforce.breakGlass.groups | quote }}
 {{- end }}
+---
+# Slack approvals: only the broker writes the links, since a link lets a Slack account approve
+# as someone. Anyone may create the ConfigMap empty, or apply it unchanged.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: ostiara-protect-chat-links
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - { apiGroups: [""], apiVersions: ["v1"], operations: ["CREATE", "UPDATE"], resources: ["configmaps"] }
+  matchConditions:
+    - name: chat-links
+      expression: object.metadata.name == 'ostiara-chat-links'
+  validations:
+    - expression: >-
+        request.userInfo.username == '{{ include "ostiara.brokerUser" . }}' ||
+        (request.operation == 'CREATE' && (!has(object.data) || size(object.data) == 0)) ||
+        (request.operation == 'UPDATE' && has(object.data) == has(oldObject.data) &&
+         (!has(object.data) || object.data == oldObject.data))
+      messageExpression: >-
+        'only the ostiara broker links Slack accounts, not ' + request.userInfo.username +
+        ': use /ostiara link in Slack and ostiara chat link'
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: ostiara-protect-chat-links
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+spec:
+  policyName: ostiara-protect-chat-links
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels: { kubernetes.io/metadata.name: {{ .Release.Namespace }} }

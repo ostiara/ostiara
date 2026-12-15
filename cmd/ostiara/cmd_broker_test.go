@@ -84,3 +84,28 @@ func TestNewNotifier(t *testing.T) {
 	}
 	d.Close()
 }
+
+func TestSlackAppFromEnv(t *testing.T) {
+	for _, c := range []struct {
+		bot, channel, app string
+		wantErr, buttons  bool
+	}{
+		{bot: ""},
+		{bot: "xoxb-1", channel: "C1", buttons: false},
+		{bot: "xoxb-1", channel: "C1", app: "xapp-1", buttons: true},
+		{bot: "s3cr3t", channel: "C1", wantErr: true},
+		{bot: "xoxb-1", wantErr: true},
+		{bot: "xoxb-1", channel: "C1", app: "s3cr3t", wantErr: true},
+	} {
+		t.Setenv("OSTIARA_SLACK_BOT_TOKEN", c.bot)
+		t.Setenv("OSTIARA_SLACK_CHANNEL", c.channel)
+		t.Setenv("OSTIARA_SLACK_APP_TOKEN", c.app)
+		app, appToken, err := slackAppFromEnv()
+		if (err != nil) != c.wantErr || (err != nil && strings.Contains(err.Error(), "s3cr3t")) {
+			t.Fatalf("%+v: err %v", c, err)
+		}
+		if err == nil && c.bot != "" && (app.Buttons != c.buttons || appToken != c.app || app.Channel != c.channel) {
+			t.Fatalf("%+v: got %+v %q", c, app, appToken)
+		}
+	}
+}

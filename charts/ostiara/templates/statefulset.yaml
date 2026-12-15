@@ -82,6 +82,12 @@ spec:
               valueFrom: { secretKeyRef: { name: {{ . }}, key: slack-webhook-url, optional: true } }
             - name: OSTIARA_TEAMS_WEBHOOK_URL
               valueFrom: { secretKeyRef: { name: {{ . }}, key: teams-webhook-url, optional: true } }
+            - name: OSTIARA_SLACK_BOT_TOKEN
+              valueFrom: { secretKeyRef: { name: {{ . }}, key: slack-bot-token, optional: true } }
+            - name: OSTIARA_SLACK_APP_TOKEN
+              valueFrom: { secretKeyRef: { name: {{ . }}, key: slack-app-token, optional: true } }
+            - name: OSTIARA_SLACK_CHANNEL
+              valueFrom: { secretKeyRef: { name: {{ . }}, key: slack-channel, optional: true } }
             {{- end }}
             {{- with .Values.audit.keySecret }}
             - name: OSTIARA_AUDIT_KEY

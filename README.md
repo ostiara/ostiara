@@ -47,8 +47,9 @@ see [SECURITY.md](SECURITY.md).
    so EKS/GKE/OIDC/ServiceAccount logins all work; developers get a role without `pods/exec`.
 4. ✅ **Port-forward**: `ostiara port-forward` reaches one pod port after a teammate
    approves, for a time window (default 15m, max 1h); every connection is logged.
-5. 🚧 **Slack / Teams**: ✅ notifications of requests and decisions; next, routing to the
-   pod's owning team, and approve buttons that still require the approver's cluster login.
+5. 🚧 **Slack / Teams**: ✅ notifications of requests and decisions; ✅ Approve and Deny buttons
+   in Slack for approvers who linked their account with their cluster login; next, Teams
+   buttons and routing to the pod's owning team.
 6. ✅ **No way around it**: an admission policy blocks direct exec, attach, port-forward and
    `kubectl debug` in protected namespaces, whatever RBAC or cloud IAM allows; `ostiara doctor`
    shows who can still read Secrets, change workloads or escalate.
@@ -77,7 +78,7 @@ internal/doctor/          finds RBAC and setup that get around ostiara
 internal/recording/       records shell sessions as asciicast files
 internal/actions/         predefined actions and output redaction
 internal/policy/          approval rules: who, how many, tickets, solo on-call
-internal/notify/          Slack and Teams messages about requests and decisions
+internal/notify/          Slack and Teams messages about requests and decisions; Slack buttons
 internal/client/          the CLI's HTTP client for the broker
 internal/kube/            Kubernetes client + exec stream
 deploy/broker.yaml        in-cluster broker: ServiceAccount, RBAC, Session CRD, StatefulSet, NetworkPolicy
@@ -92,6 +93,8 @@ docs/install.md           installing with Helm on kind, GKE, EKS, AKS
 docs/releasing.md         how releases are built, signed and published
 charts/ostiara/           the Helm chart (values-gke.yaml, values-eks.yaml for clouds)
 docs/audit.md             audit logs, `ostiara audit check`, break-glass
+docs/chat.md              Approve and Deny from Slack: the app, linking, what it trades
+deploy/slack-app.yaml     Slack app manifest for that
 deploy/dev-role.yaml      developer role: see pods and logs, no exec
 testdata/demo-pod.yaml    a busybox pod to practise against
 testdata/demo-web.yaml    a tiny web server on port 8080, for port-forward
@@ -186,6 +189,7 @@ match wins):
 | `requireTicket` | `-reason` must mention a ticket or incident (`INC-123`, a link, or your `ticketPattern`) |
 | `maxWindow: 30m` | caps port-forwards here |
 | `approverExtra` | the approver's login must carry these values, e.g. an `amr` claim your OIDC setup maps through so only a recent MFA sign-in can approve |
+| `noChatApproval` | Slack's Approve and Deny buttons are refused here; decide with the CLI |
 | `selfApproval` | solo on-call: you may approve yourself, with a ticket. Chat gets a 🚨 alert and `ostiara audit check` lists it for review |
 
 `ostiara list` shows progress (`pending 1/2`). Predefined actions marked `approval: auto` skip
@@ -233,9 +237,11 @@ recorded, but each `forward.closed` event counts the bytes sent each way.
 
 ## Chat notifications
 The broker can post every request, approval and denial to Slack and/or Microsoft Teams, with
-the pod, the access asked for, the reason and the `ostiara approve` command to run. Chat only
-announces: approving still happens in the CLI, checked against the approver's Kubernetes
-identity, so a hijacked chat account can't approve anything.
+the pod, the access asked for, the reason and the `ostiara approve` command to run. With
+webhooks, chat only announces: approving happens in the CLI, checked against the approver's
+Kubernetes identity. A Slack app adds Approve and Deny buttons for approvers who link their Slack
+account to their Kubernetes login once; see [docs/chat.md](docs/chat.md) for the setup and what
+that trades.
 ```bash
 kubectl -n ostiara-system create secret generic ostiara-notify \
   --from-literal=slack-webhook-url=https://hooks.slack.com/services/... \

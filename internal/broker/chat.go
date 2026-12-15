@@ -174,6 +174,38 @@ func (s *Server) linkChat(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, api.ChatLinkResponse{ChatUser: "@" + who.Name + " (" + who.ID + ")", ExpiresAt: link.ExpiresAt})
 }
 
+// unlinkChat removes every chat account linked to the caller, from the Kubernetes side: for
+// someone who linked an account that turns out not to be theirs.
+func (s *Server) unlinkChat(w http.ResponseWriter, r *http.Request) {
+	if s.chat == nil {
+		writeError(w, http.StatusNotFound, "chat approvals aren't turned on for this broker")
+		return
+	}
+	id, ok := s.requireIdentity(w, r)
+	if !ok {
+		return
+	}
+	var removed []string
+	err := s.chat.links.Change(r.Context(), func(l *Links) error {
+		for k, link := range l.Users {
+			if link.User == id.Name {
+				removed = append(removed, "slack "+k+" ("+link.ChatName+")")
+				delete(l.Users, k)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		s.log.Error("chat unlink", "err", err)
+		writeError(w, http.StatusInternalServerError, "couldn't remove the links")
+		return
+	}
+	for _, v := range removed {
+		s.record(audit.Event{Kind: audit.ChatUnlinked, Actor: id.Name, Via: v})
+	}
+	writeJSON(w, http.StatusOK, api.ChatUnlinkResponse{Removed: removed})
+}
+
 // newCode makes a link code like K7QF-29XM, easy to read and type.
 func newCode() (string, error) {
 	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"

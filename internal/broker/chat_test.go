@@ -30,9 +30,11 @@ rules:
     approverGroups: ["sre"]
   - namespaces: ["mfa"]
     approverExtra: {amr: [mfa]}
+  - namespaces: ["nochat"]
+    noChatApproval: true
 `), 0o600)
 	cs := fake.NewClientset()
-	for _, ns := range []string{"prod", "mfa", "demo"} {
+	for _, ns := range []string{"prod", "mfa", "demo", "nochat"} {
 		cs.CoreV1().Pods(ns).Create(context.Background(), &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "p", Namespace: ns}}, metav1.CreateOptions{})
 	}
 	var auditBuf bytes.Buffer
@@ -106,6 +108,14 @@ func TestSlackApproval(t *testing.T) {
 				t.Fatalf("mfa rule from Slack: %q", r)
 			}
 
+			_, n, _ := call(h, "POST", "/v1/sessions", "alice:dev", `{"namespace":"nochat","pod":"p","reason":"x"}`)
+			if r := srv.SlackAction(ctx, bob, n.ID, true); !strings.Contains(r, "not from chat") {
+				t.Fatalf("noChatApproval: %q", r)
+			}
+			if status, _, body := call(h, "POST", "/v1/sessions/"+n.ID+"/approve", "bob:sre", ""); status != http.StatusOK {
+				t.Fatalf("the CLI still works there: %d %s", status, body)
+			}
+
 			if r := srv.SlackCommand(ctx, bob, "whoami"); !strings.Contains(r, "`bob`") {
 				t.Fatalf("whoami: %q", r)
 			}
@@ -164,5 +174,27 @@ func TestChatOff(t *testing.T) {
 	}
 	if r := srv.SlackAction(context.Background(), notify.SlackUser{}, "x", true); !strings.Contains(r, "aren't turned on") {
 		t.Fatal(r)
+	}
+}
+
+func TestUnlinkFromTheCLI(t *testing.T) {
+	srv, h, auditBuf := chatServer(t, &MemoryLinks{})
+	mallory := notify.SlackUser{Team: "T1", ID: "UM", Name: "mallory"}
+	carol := notify.SlackUser{Team: "T1", ID: "UC", Name: "carol"}
+	link(t, srv, h, mallory, "bob:sre") // bob was tricked into linking mallory's code
+	link(t, srv, h, carol, "carol:dev")
+	status, _, body := call(h, "DELETE", "/v1/chat/link", "bob:sre", "")
+	if status != http.StatusOK || !strings.Contains(body, "slack T1.UM (mallory)") || strings.Contains(body, "carol") {
+		t.Fatalf("unlink: %d %s", status, body)
+	}
+	_, s, _ := call(h, "POST", "/v1/sessions", "alice:dev", `{"namespace":"demo","pod":"p","reason":"x"}`)
+	if r := srv.SlackAction(context.Background(), mallory, s.ID, true); !strings.Contains(r, "isn't linked") {
+		t.Fatalf("mallory after unlink: %q", r)
+	}
+	if r := srv.SlackCommand(context.Background(), carol, "whoami"); !strings.Contains(r, "`carol`") {
+		t.Fatalf("carol's link should stay: %q", r)
+	}
+	if !strings.Contains(auditBuf.String(), `"event":"chat.unlinked","session":"","actor":"bob","via":"slack T1.UM (mallory)"`) {
+		t.Fatalf("audit: %s", auditBuf)
 	}
 }

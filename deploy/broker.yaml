@@ -105,6 +105,10 @@ rules:
   - apiGroups: ["ostiara.io"]
     resources: ["sessions"]
     verbs: ["get", "list", "create", "update", "delete"]
+  - apiGroups: [""] # Slack links (ostiara chat link); the manifests create it empty
+    resources: ["configmaps"]
+    resourceNames: ["ostiara-chat-links"]
+    verbs: ["get", "update"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -114,6 +118,13 @@ metadata:
 roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: ostiara-broker-sessions }
 subjects:
   - { kind: ServiceAccount, name: ostiara-broker, namespace: ostiara-system }
+---
+# Slack accounts linked with ostiara chat link; only the broker writes it (admission-policy.yaml).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ostiara-chat-links
+  namespace: ostiara-system
 ---
 # Watching ostiara's own protection (-watch-protection): enforced namespaces' labels, ostiara's
 # admission policies and bindings, and break-glass. Read-only; one replica at a time holds the lease.
@@ -210,6 +221,13 @@ spec:
               valueFrom: { secretKeyRef: { name: ostiara-notify, key: slack-webhook-url, optional: true } }
             - name: OSTIARA_TEAMS_WEBHOOK_URL
               valueFrom: { secretKeyRef: { name: ostiara-notify, key: teams-webhook-url, optional: true } }
+            # a Slack app instead, with Approve and Deny buttons (docs/chat.md)
+            - name: OSTIARA_SLACK_BOT_TOKEN
+              valueFrom: { secretKeyRef: { name: ostiara-notify, key: slack-bot-token, optional: true } }
+            - name: OSTIARA_SLACK_APP_TOKEN
+              valueFrom: { secretKeyRef: { name: ostiara-notify, key: slack-app-token, optional: true } }
+            - name: OSTIARA_SLACK_CHANNEL
+              valueFrom: { secretKeyRef: { name: ostiara-notify, key: slack-channel, optional: true } }
             - name: OSTIARA_AUDIT_KEY # signs audit lines (HMAC) when Secret ostiara-audit-key exists
               valueFrom: { secretKeyRef: { name: ostiara-audit-key, key: key, optional: true } }
           ports:
