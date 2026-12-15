@@ -161,7 +161,7 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "namespace and pod are required")
 		return
 	}
-	req.Redact = ""
+	req.Redact, req.Guarded, req.Parent, req.Flag = "", false, "", ""
 	var action actions.Action
 	if req.Action != "" {
 		var err error
@@ -176,6 +176,17 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 	}
 	auto := action.Approval == actions.Auto
 	rule := s.rule(req.Namespace)
+	if req.Kind == api.KindExec && req.Action == "" && rule.Guarded() {
+		deny, flag := checkInitial(rule, req.Command)
+		if deny != "" {
+			e := audit.Event{Kind: audit.CommandDenied, Actor: user, Requester: user, Namespace: req.Namespace,
+				Pod: req.Pod, Command: req.Command, Reason: req.Reason, Rule: deny}
+			s.record(e)
+			writeError(w, http.StatusForbidden, "not allowed in "+req.Namespace+": "+deny)
+			return
+		}
+		req.Guarded, req.TTY, req.Flag = true, false, flag
+	}
 	if !auto {
 		if err := rule.CheckRequest(req.Reason); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())

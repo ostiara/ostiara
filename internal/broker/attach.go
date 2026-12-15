@@ -30,6 +30,10 @@ func (s *Server) attach(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if cur, err := s.store.Get(r.PathValue("id")); err == nil && cur.Action == "" && !cur.Guarded && s.rule(cur.Namespace).Guarded() {
+		writeError(w, http.StatusConflict, "shells in "+cur.Namespace+" became guarded after this was approved: ask again")
+		return // before Claim, so the approval isn't used up
+	}
 	sess, err := s.store.Claim(r.PathValue("id"), user)
 	if err != nil {
 		s.recordRefusal(r.PathValue("id"), user, "", err)
@@ -67,11 +71,45 @@ func (s *Server) attach(w http.ResponseWriter, r *http.Request) {
 	stdinR, stdinW := io.Pipe()
 	sizes := newSizeQueue()
 
+	stdout, stderr := conn.Writer(wire.ChanStdout), conn.Writer(wire.ChanStderr)
+	if rec != nil {
+		stdout, stderr = recording.Tee(stdout, rec.Output), recording.Tee(stderr, rec.Output)
+	}
+	// Redact before recording and sending, so neither the screen nor the recording sees secrets.
+	var redactors []*actions.LineRedactor
+	if sess.Redact == actions.RedactEnv {
+		out, errOut := actions.EnvRedactor(stdout), actions.EnvRedactor(stderr)
+		redactors = append(redactors, out, errOut)
+		stdout, stderr = out, errOut
+	}
+	var g *guard
+	lines := make(chan []byte, 64)
+	var once sync.Once
+	closeLines := func() { once.Do(func() { close(lines) }) }
+	if sess.Guarded {
+		g = newGuard(s, sess, user, stdinW, stderr)
+		go func() {
+			defer stdinW.Close()
+			for data := range lines {
+				if g.write(ctx, data) != nil {
+					cancel()
+					return
+				}
+			}
+			if g.close(ctx) != nil {
+				cancel()
+			}
+		}()
+	}
+
 	// Read loop: route incoming messages by channel.
 	go func() {
 		defer cancel()
-		defer stdinW.Close()
 		defer sizes.close()
+		defer closeLines()
+		if g == nil {
+			defer stdinW.Close()
+		}
 		for {
 			channel, data, err := conn.Receive()
 			if err != nil {
@@ -82,10 +120,23 @@ func (s *Server) attach(w http.ResponseWriter, r *http.Request) {
 				if rec != nil && s.recordInput {
 					rec.Input(data)
 				}
+				if g != nil {
+					select {
+					case lines <- append([]byte(nil), data...):
+					case <-ctx.Done():
+						return
+					}
+					continue
+				}
 				if _, err := stdinW.Write(data); err != nil {
 					return
 				}
 			case wire.ChanStdinClose:
+				if g != nil {
+					g.giveUp()
+					closeLines()
+					continue
+				}
 				stdinW.Close()
 			case wire.ChanResize:
 				var sz wire.Resize
@@ -99,17 +150,6 @@ func (s *Server) attach(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	stdout, stderr := conn.Writer(wire.ChanStdout), conn.Writer(wire.ChanStderr)
-	if rec != nil {
-		stdout, stderr = recording.Tee(stdout, rec.Output), recording.Tee(stderr, rec.Output)
-	}
-	// Redact before recording and sending, so neither the screen nor the recording sees secrets.
-	var redactors []*actions.LineRedactor
-	if sess.Redact == actions.RedactEnv {
-		out, errOut := actions.EnvRedactor(stdout), actions.EnvRedactor(stderr)
-		redactors = append(redactors, out, errOut)
-		stdout, stderr = out, errOut
-	}
 	streams := kube.Streams{
 		Stdin:  stdinR,
 		Stdout: stdout,

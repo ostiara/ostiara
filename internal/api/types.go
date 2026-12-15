@@ -20,6 +20,7 @@ type Kind string
 const (
 	KindExec        Kind = "exec"         // one command or shell, one connection
 	KindPortForward Kind = "port-forward" // one pod port, any number of connections until it expires
+	KindCommand     Kind = "command"      // one line in a guarded shell, paused for another approval
 )
 
 // UserHeader carries the caller's identity. DEV ONLY: not authenticated yet.
@@ -40,6 +41,11 @@ type CreateSessionRequest struct {
 	WindowSeconds int `json:"windowSeconds,omitempty"` // port-forward: how long the approval lasts
 
 	Redact string `json:"-"` // set by the broker from the action, never by the caller
+
+	// Set by the broker, never by the caller:
+	Guarded bool   `json:"guarded,omitempty"` // exec: each line typed is checked against command rules
+	Parent  string `json:"parent,omitempty"`  // command: the guarded shell's session
+	Flag    string `json:"flag,omitempty"`    // why a command rule flagged this
 }
 
 // Session is one access request and its current state.
