@@ -28,7 +28,7 @@ system:serviceaccount:{{ .Release.Namespace }}:ostiara-broker
 {{- concat $names .Values.tls.extraDNSNames | toJson -}}
 {{- end -}}
 
-{{/* Values added in 0.3 get defaults here too: helm upgrade --reuse-values doesn't add them. */}}
+{{/* Values added after 0.1 get defaults here too: helm upgrade --reuse-values doesn't add them. */}}
 {{- define "ostiara.replicas" -}}{{ int (default 2 .Values.replicas) }}{{- end -}}
 {{- define "ostiara.drainSeconds" -}}{{ int (default 300 .Values.drainSeconds) }}{{- end -}}
 {{- define "ostiara.retention" -}}{{ (.Values.sessions | default dict).retention | default "168h" }}{{- end -}}
