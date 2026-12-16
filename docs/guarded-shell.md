@@ -51,7 +51,7 @@ A guarded shell runs without a terminal in the pod. Your CLI edits each line loc
 arrow-key history, and sends it whole, so the broker checks exactly what the pod will read.
 That includes lines typed into a program the shell started, such as `psql`. The cost: no tab
 completion, no colours, and no full-screen programs such as `vim`, `top` or `less`. Shells in
-namespaces without `commands` stay full terminals.
+namespaces without `commands` or `classify` stay full terminals.
 
 Predefined actions (`ostiara run`) aren't guarded: they're commands an admin already wrote down.
 
@@ -64,4 +64,5 @@ It narrows risk; it isn't a sandbox. Rules see the text of each line, so they mi
 - **Other ways to do the same thing:** `find / -delete`, a Python one-liner, an API call.
 
 Keep the approval itself meaningful: who may approve, and why the session is open, still
-matter most. For more than patterns, #40 adds an optional classifier on top of these rules.
+matter most. For more than patterns, add the optional [classifier](classifier.md) on top of
+these rules.

@@ -20,6 +20,7 @@ import (
 	"github.com/ostiara/ostiara/internal/actions"
 	"github.com/ostiara/ostiara/internal/api"
 	"github.com/ostiara/ostiara/internal/audit"
+	"github.com/ostiara/ostiara/internal/classify"
 	"github.com/ostiara/ostiara/internal/notify"
 	"github.com/ostiara/ostiara/internal/policy"
 	"github.com/ostiara/ostiara/internal/recording"
@@ -36,6 +37,10 @@ type Server struct {
 	notifier  Notifier
 	chat      *chat // nil: no chat approvals
 
+	classifier       classify.Classifier // nil: none configured
+	classifyTimeout  time.Duration
+	classifyFailOpen bool // run a line when the classifier gives no answer, instead of asking
+
 	recordings  *recording.Store // nil: sessions aren't recorded
 	recordInput bool
 	actions     *reloader[actions.Catalog] // nil: the built-in defaults
@@ -48,6 +53,17 @@ type Server struct {
 	streams     atomic.Int64    // shells and port-forward connections open now
 	streamCtx   context.Context // cancelled when a drain runs out of time
 	stopStreams context.CancelFunc
+}
+
+// WithClassifier sends lines the command rules allow in namespaces with classify on to c, which
+// can ask for another approval. When it gives no answer within timeout, failOpen runs the line;
+// otherwise it waits for an approver.
+func (s *Server) WithClassifier(c classify.Classifier, timeout time.Duration, failOpen bool) *Server {
+	if timeout <= 0 {
+		timeout = 5 * time.Second
+	}
+	s.classifier, s.classifyTimeout, s.classifyFailOpen = c, timeout, failOpen
+	return s
 }
 
 // WithReplicas names this replica and the others, so a recording can be found wherever it is.

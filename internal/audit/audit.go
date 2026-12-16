@@ -83,6 +83,11 @@ type Event struct {
 	AuditID string `json:"auditID,omitempty"` // access.direct: the Kubernetes audit event
 
 	Rule string `json:"rule,omitempty"` // command.*: why a command rule flagged the line
+
+	Classifier      string   `json:"classifier,omitempty"`      // command.*: which classifier looked at the line
+	Score           *float64 `json:"score,omitempty"`           // command.*: its score, 0 routine to 1 dangerous
+	Assessment      string   `json:"assessment,omitempty"`      // command.*: its reason
+	ClassifierError string   `json:"classifierError,omitempty"` // command.*: why it gave no answer
 }
 
 // ForSession fills an event from a session; the caller sets Actor and any result fields.
