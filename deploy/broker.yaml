@@ -212,6 +212,7 @@ spec:
             - -sessions=kubernetes
             - -drain-timeout=300s
             - -watch-protection # alert when enforcement is weakened: needs the RBAC above
+            # - -classifier=claude # also check guarded-shell lines with a model where the policy says classify: docs/classifier.md
             - -peers=ostiara-broker-0=ostiara-broker-0.ostiara-broker-pods.ostiara-system.svc:8080,ostiara-broker-1=ostiara-broker-1.ostiara-broker-pods.ostiara-system.svc:8080
           env:
             - name: POD_NAME # this replica's name, as -peers lists it
@@ -228,6 +229,11 @@ spec:
               valueFrom: { secretKeyRef: { name: ostiara-notify, key: slack-app-token, optional: true } }
             - name: OSTIARA_SLACK_CHANNEL
               valueFrom: { secretKeyRef: { name: ostiara-notify, key: slack-channel, optional: true } }
+            # the classifier's key, when Secret ostiara-classifier exists (docs/classifier.md)
+            - name: ANTHROPIC_API_KEY
+              valueFrom: { secretKeyRef: { name: ostiara-classifier, key: anthropic-api-key, optional: true } }
+            - name: OSTIARA_CLASSIFIER_TOKEN
+              valueFrom: { secretKeyRef: { name: ostiara-classifier, key: token, optional: true } }
             - name: OSTIARA_AUDIT_KEY # signs audit lines (HMAC) when Secret ostiara-audit-key exists
               valueFrom: { secretKeyRef: { name: ostiara-audit-key, key: key, optional: true } }
           ports:

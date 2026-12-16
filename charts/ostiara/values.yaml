@@ -109,6 +109,19 @@ alerts:
   # for a GKE log sink to Pub/Sub. The broker needs roles/pubsub.subscriber on it.
   auditSubscription: ""
 
+# Check lines in guarded shells with a model too, in namespaces whose policy rule says
+# classify: true. See docs/classifier.md for what is sent and how to keep it in your account.
+classifier:
+  provider: "" # claude, vertex, bedrock, openai or webhook; empty is off
+  model: "" # default claude-haiku-5-5 (bedrock: anthropic.claude-haiku-5-5); openai: required
+  effort: "" # claude, vertex, bedrock: low (default), medium, high; openai: reasoning_effort, e.g. none
+  url: "" # openai: the API base, e.g. https://api.openai.com/v1; webhook: its endpoint; claude: a gateway
+  project: "" # vertex: Google Cloud project
+  region: "" # vertex or bedrock, e.g. global or us-east-1
+  timeout: 5s
+  onError: approve # when it's down or slow: approve (wait for an approver) or allow
+  existingSecret: "" # Secret with anthropic-api-key (claude) or token (openai, webhook)
+
 # What `ostiara connect` tells clients. Empty: the load balancer's address, or
 # https://localhost:8443 for kubectl port-forward.
 connect:

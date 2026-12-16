@@ -22,6 +22,7 @@ import (
 
 	"github.com/ostiara/ostiara/internal/audit"
 	"github.com/ostiara/ostiara/internal/broker"
+	"github.com/ostiara/ostiara/internal/classify"
 	"github.com/ostiara/ostiara/internal/kube"
 	"github.com/ostiara/ostiara/internal/notify"
 	"github.com/ostiara/ostiara/internal/recording"
@@ -56,6 +57,15 @@ func runBroker(args []string) error {
 	auditSub := fs.String("audit-subscription", "", "read the API server's audit events from this subscription and alert in chat on direct pod access, e.g. gcppubsubv2://projects/p/subscriptions/s (needs the container image's build)")
 	brokerUser := fs.String("broker-user", defaultBrokerUser, "the broker's Kubernetes username, whose pod access isn't direct")
 	chatLinkTTL := fs.Duration("chat-link-ttl", 30*24*time.Hour, "how long a Slack account linked with ostiara chat link may approve before it must be linked again")
+	var cls classifierFlags
+	fs.StringVar(&cls.kind, "classifier", "", "check lines in guarded shells where the policy says classify: claude, vertex, bedrock, openai or webhook; empty means off")
+	fs.StringVar(&cls.model, "classifier-model", "", "model: for claude, vertex or bedrock (default "+classify.DefaultModel+"), required for openai, e.g. gpt-5-mini or gemini-2.5-flash")
+	fs.StringVar(&cls.effort, "classifier-effort", "", "claude, vertex or bedrock: low (default), medium or high; openai: the reasoning_effort to send, e.g. none to turn thinking off on Ollama, or minimal or low; unset sends none")
+	fs.StringVar(&cls.url, "classifier-url", "", "openai: the API base, e.g. https://api.openai.com/v1; webhook: the endpoint; claude: a gateway in place of the Claude API")
+	fs.StringVar(&cls.project, "classifier-project", "", "vertex: the Google Cloud project")
+	fs.StringVar(&cls.region, "classifier-region", "", "vertex or bedrock: the region, e.g. global or us-east-1")
+	fs.DurationVar(&cls.timeout, "classifier-timeout", 5*time.Second, "how long a line waits for the classifier")
+	fs.StringVar(&cls.onError, "classifier-on-error", "approve", "when the classifier is down or slow: approve (wait for an approver) or allow (run the line)")
 	drainTimeout := fs.Duration("drain-timeout", 30*time.Second, "on shutdown, how long to wait for open shells and port-forwards before cutting them")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -143,6 +153,9 @@ func runBroker(args []string) error {
 		}
 		brokerSrv.WithChat(links, slackApp, *chatLinkTTL)
 		slackApp.Remember = brokerSrv.SetChatMessage
+	}
+	if err := cls.apply(context.Background(), brokerSrv, logger); err != nil {
+		return err
 	}
 	if _, err := brokerSrv.WithPolicy(*policyFile); err != nil {
 		return err
@@ -498,4 +511,55 @@ func openRecordings(dir string, limit int64, bucketURL string) (*recording.Store
 		st.Bucket = b
 	}
 	return st, nil
+}
+
+type classifierFlags struct {
+	kind, model, effort, url, project, region, onError string
+	timeout                                            time.Duration
+}
+
+// apply builds the classifier the flags name. Keys come from the environment: ANTHROPIC_API_KEY
+// for claude, OSTIARA_CLASSIFIER_TOKEN for openai and webhook; vertex and bedrock use the pod's
+// cloud identity.
+func (f classifierFlags) apply(ctx context.Context, srv *broker.Server, logger *slog.Logger) error {
+	if f.kind == "" {
+		return nil
+	}
+	if f.onError != "approve" && f.onError != "allow" {
+		return fmt.Errorf("-classifier-on-error must be approve or allow, not %q", f.onError)
+	}
+	var c classify.Classifier
+	var err error
+	switch f.kind {
+	case "claude":
+		if os.Getenv("ANTHROPIC_API_KEY") == "" && f.url == "" {
+			return errors.New("-classifier=claude needs ANTHROPIC_API_KEY, or a gateway in -classifier-url")
+		}
+		c, err = classify.NewClaude(f.model, f.effort, f.url)
+	case "vertex":
+		if f.project == "" || f.region == "" {
+			return errors.New("-classifier=vertex needs -classifier-project and -classifier-region")
+		}
+		c, err = classify.NewVertex(ctx, f.project, f.region, f.model, f.effort)
+	case "bedrock":
+		c, err = classify.NewBedrock(ctx, f.region, f.model, f.effort)
+	case "openai":
+		if f.url == "" || f.model == "" {
+			return errors.New("-classifier=openai needs -classifier-url (e.g. https://api.openai.com/v1) and -classifier-model")
+		}
+		c = &classify.OpenAI{BaseURL: f.url, Model: f.model, Effort: f.effort, Key: os.Getenv("OSTIARA_CLASSIFIER_TOKEN")}
+	case "webhook":
+		if f.url == "" {
+			return errors.New("-classifier=webhook needs -classifier-url")
+		}
+		c = &classify.Webhook{URL: f.url, Token: os.Getenv("OSTIARA_CLASSIFIER_TOKEN")}
+	default:
+		return fmt.Errorf("-classifier must be claude, vertex, bedrock, openai or webhook, not %q", f.kind)
+	}
+	if err != nil {
+		return err
+	}
+	srv.WithClassifier(c, f.timeout, f.onError == "allow")
+	logger.Info("guarded shells use a classifier where the policy says classify", "classifier", c.Name(), "onError", f.onError)
+	return nil
 }
