@@ -15,12 +15,12 @@ brew install ostiara/tap/ostiara
 **Linux**
 ```bash
 # Debian, Ubuntu
-curl -sSLO https://github.com/ostiara/ostiara/releases/download/v0.2.0/ostiara_0.2.0_amd64.deb
-sudo apt install ./ostiara_0.2.0_amd64.deb
+curl -sSLO https://github.com/ostiara/ostiara/releases/download/v0.2.1/ostiara_0.2.1_amd64.deb
+sudo apt install ./ostiara_0.2.1_amd64.deb
 # Fedora, RHEL, Amazon Linux
-sudo dnf install https://github.com/ostiara/ostiara/releases/download/v0.2.0/ostiara-0.2.0-1.x86_64.rpm
+sudo dnf install https://github.com/ostiara/ostiara/releases/download/v0.2.1/ostiara-0.2.1-1.x86_64.rpm
 # anything else
-curl -sSL https://github.com/ostiara/ostiara/releases/download/v0.2.0/ostiara_0.2.0_linux_amd64.tar.gz | tar xz ostiara
+curl -sSL https://github.com/ostiara/ostiara/releases/download/v0.2.1/ostiara_0.2.1_linux_amd64.tar.gz | tar xz ostiara
 sudo install ostiara /usr/local/bin/
 ```
 On arm64, use `arm64` in the `.deb` and `.tar.gz` names and `aarch64` in the `.rpm` name.
@@ -200,8 +200,8 @@ puts the broker in reach of everyone; keep it internal unless you have a reason 
 
 ## Upgrading from 0.1, or a 0.2.0 installed before December 16
 
-v0.2.0 was re-released on 2026-12-16 with more in it. Coming from v0.1.0, or from the first
-v0.2.0 build, the broker becomes a StatefulSet instead of a Deployment and keeps sessions in the
+v0.2.0 was re-released on 2026-12-16 with more in it, and v0.2.1 is the same code. Coming from
+v0.1.0, or from the first v0.2.0 build, the broker becomes a StatefulSet instead of a Deployment and keeps sessions in the
 cluster:
 
 ```bash

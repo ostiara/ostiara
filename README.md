@@ -33,7 +33,7 @@ ostiara connect                                  # each person, once
 See [docs/install.md](docs/install.md) for kind, GKE, EKS and AKS.
 
 ## Status
-ostiara is early (v0.2.0). It's tested end to end on kind and on a live GKE cluster (1.36);
+ostiara is early (v0.2.1). It's tested end to end on kind and on a live GKE cluster (1.36);
 EKS and AKS are documented but not yet tested on live clusters, and Teams notifications are
 untested. The broker runs as two replicas that share sessions through the cluster, so a
 restart or upgrade doesn't drop pending approvals or open shells. Found a way around it? Please report it privately,
