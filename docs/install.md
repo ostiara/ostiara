@@ -198,15 +198,17 @@ puts the broker in reach of everyone; keep it internal unless you have a reason 
 
 `OSTIARA_BROKER`, `OSTIARA_CA` and `OSTIARA_TLS_SERVER_NAME` still override the saved values.
 
-## Upgrading from 0.2
+## Upgrading from 0.1, or a 0.2.0 installed before December 16
 
-0.3 runs the broker as a StatefulSet instead of a Deployment, and keeps sessions in the cluster:
+v0.2.0 was re-released on 2026-12-16 with more in it. Coming from v0.1.0, or from the first
+v0.2.0 build, the broker becomes a StatefulSet instead of a Deployment and keeps sessions in the
+cluster:
 
 ```bash
 helm upgrade ostiara oci://ghcr.io/ostiara/charts/ostiara -n ostiara-system --reuse-values
 ```
 
-- Requests waiting for approval during this upgrade are lost, once: 0.2 kept them in memory.
+- Requests waiting for approval during this upgrade are lost, once: earlier builds kept them in memory.
   Ask people to request again.
 - Recordings made before the upgrade stay on the `ostiara-recordings` disk, which the upgrade
   keeps, but `ostiara replay` no longer looks there. To watch one, copy it off and play the file:
