@@ -96,6 +96,7 @@ docs/audit.md             audit logs, `ostiara audit check`, break-glass
 docs/chat.md              Approve and Deny from Slack: the app, linking, what it trades
 deploy/slack-app.yaml     Slack app manifest for that
 docs/guarded-shell.md     checking each command in a shell, and what that can't catch
+docs/classifier.md        a model as a second check on guarded-shell lines, and what it is sent
 deploy/dev-role.yaml      developer role: see pods and logs, no exec
 testdata/demo-pod.yaml    a busybox pod to practise against
 testdata/demo-web.yaml    a tiny web server on port 8080, for port-forward
@@ -192,6 +193,7 @@ match wins):
 | `approverExtra` | the approver's login must carry these values, e.g. an `amr` claim your OIDC setup maps through so only a recent MFA sign-in can approve |
 | `noChatApproval` | Slack's Approve and Deny buttons are refused here; decide with the CLI |
 | `commands` | guarded shells: each line is checked against these patterns and runs, is refused, or waits for another approval ([docs/guarded-shell.md](docs/guarded-shell.md)) |
+| `classify` | guarded shells: lines the rules allow also go to the broker's classifier, which can ask for another approval ([docs/classifier.md](docs/classifier.md)) |
 | `selfApproval` | solo on-call: you may approve yourself, with a ticket. Chat gets a 🚨 alert and `ostiara audit check` lists it for review |
 
 `ostiara list` shows progress (`pending 1/2`). Predefined actions marked `approval: auto` skip
