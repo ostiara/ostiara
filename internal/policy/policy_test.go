@@ -151,3 +151,20 @@ rules:
 		}
 	}
 }
+
+func TestClassifyGuards(t *testing.T) {
+	p, err := load(t, `
+rules:
+  - namespaces: [ml]
+    classify: true
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := p.For("ml"); !r.Guarded() || r.CheckCommand("anything") != nil {
+		t.Fatalf("classify alone guards and matches no rule: %+v", r)
+	}
+	if p.For("dev").Guarded() {
+		t.Fatal("dev isn't guarded")
+	}
+}

@@ -45,6 +45,10 @@ type Rule struct {
 	// Commands guards shells here: each line typed is checked, and the first match decides.
 	Commands []CommandRule `json:"commands,omitempty"`
 
+	// Classify also sends each line the rules allow to the broker's classifier, which can ask
+	// for another approval. It guards shells here even without command rules.
+	Classify bool `json:"classify,omitempty"`
+
 	ticket *regexp.Regexp
 	window time.Duration
 }
@@ -65,7 +69,7 @@ type CommandRule struct {
 }
 
 // Guarded says whether shells here are checked line by line.
-func (r Rule) Guarded() bool { return len(r.Commands) > 0 }
+func (r Rule) Guarded() bool { return len(r.Commands) > 0 || r.Classify }
 
 // CheckCommand returns the first command rule that matches line, or nil if it may run.
 func (r Rule) CheckCommand(line string) *CommandRule {

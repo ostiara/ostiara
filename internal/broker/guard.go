@@ -12,6 +12,7 @@ import (
 
 	"github.com/ostiara/ostiara/internal/api"
 	"github.com/ostiara/ostiara/internal/audit"
+	"github.com/ostiara/ostiara/internal/classify"
 	"github.com/ostiara/ostiara/internal/notify"
 	"github.com/ostiara/ostiara/internal/policy"
 )
@@ -32,6 +33,7 @@ type guard struct {
 	say   io.Writer // ostiara's own messages, on stderr and in the recording
 	buf   []byte
 	poll  time.Duration
+	seen  []string // earlier lines that ran, as context for the classifier
 
 	stop     chan struct{} // closed when the user ends the shell, to stop waiting
 	stopOnce sync.Once
@@ -83,21 +85,28 @@ func (g *guard) line(ctx context.Context, line []byte) error {
 	e := audit.ForSession(audit.CommandAllowed, g.sess)
 	e.Actor, e.Command = g.user, []string{text}
 	e.Approver, e.Approvers, e.Required = "", nil, 0 // only someone who decided this line
-	rule := g.s.rule(g.sess.Namespace).CheckCommand(text)
+	pol := g.s.rule(g.sess.Namespace)
+	rule := pol.CheckCommand(text)
+	var why string
 	switch {
-	case rule == nil:
-		if g.s.record(e) != nil {
-			g.tell("🚫 ostiara: not run: the audit log is unavailable")
-			return nil
-		}
-	case rule.Action == policy.CommandDeny:
+	case rule != nil && rule.Action == policy.CommandDeny:
 		e.Kind, e.Rule = audit.CommandDenied, rule.Reason
 		g.s.record(e)
 		g.tell("🚫 ostiara: not run here: %s", rule.Reason)
 		return nil
+	case rule != nil:
+		e.Rule, why = rule.Reason, rule.Reason
+	case pol.Classify:
+		why = g.classify(ctx, text, &e)
+	}
+	switch {
+	case why == "":
+		if g.s.record(e) != nil {
+			g.tell("🚫 ostiara: not run: the audit log is unavailable")
+			return nil
+		}
 	default:
-		e.Rule = rule.Reason
-		approver, err := g.ask(ctx, text, rule.Reason)
+		approver, err := g.ask(ctx, text, why)
 		e.Approver = approver
 		if err != nil {
 			e.Kind, e.Error = audit.CommandDenied, err.Error()
@@ -112,8 +121,52 @@ func (g *guard) line(ctx context.Context, line []byte) error {
 		}
 		g.tell("✅ ostiara: %s approved it; running", approver)
 	}
+	g.remember(text)
 	_, err := g.shell.Write(line)
 	return err
+}
+
+// classify asks the classifier about a line the rules allowed. It returns why the line needs
+// another approval, or "" to run it, and notes the answer on e.
+func (g *guard) classify(ctx context.Context, text string, e *audit.Event) string {
+	c := g.s.classifier
+	if c == nil {
+		e.ClassifierError = "no classifier is configured"
+		return g.noAnswer()
+	}
+	e.Classifier = c.Name()
+	cctx, cancel := context.WithTimeout(ctx, g.s.classifyTimeout)
+	defer cancel()
+	v, err := c.Classify(cctx, classify.Input{
+		Command: text, Reason: g.sess.Reason, User: g.user,
+		Namespace: g.sess.Namespace, Pod: g.sess.Pod, Container: g.sess.Container, History: g.seen,
+	})
+	if err != nil {
+		e.ClassifierError = err.Error()
+		g.s.log.Warn("classifier gave no answer", "session", g.sess.ID, "classifier", c.Name(), "err", err)
+		return g.noAnswer()
+	}
+	e.Score, e.Assessment = &v.Score, v.Reason
+	if !v.Risky {
+		return ""
+	}
+	return "classifier: " + v.Reason
+}
+
+// noAnswer applies the fallback for a classifier that is missing, down or slow.
+func (g *guard) noAnswer() string {
+	if g.s.classifyFailOpen {
+		return ""
+	}
+	return "the classifier couldn't check it"
+}
+
+// remember keeps the last few lines that ran, for context.
+func (g *guard) remember(text string) {
+	g.seen = append(g.seen, text)
+	if len(g.seen) > classify.MaxHistory {
+		g.seen = g.seen[len(g.seen)-classify.MaxHistory:]
+	}
 }
 
 // ask holds a flagged line as its own session, so the usual approvers, rules, chat buttons and
