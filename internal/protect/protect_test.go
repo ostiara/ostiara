@@ -2,7 +2,6 @@ package protect
 
 import (
 	"context"
-	"log/slog"
 	"strings"
 	"sync"
 	"testing"
@@ -39,31 +38,32 @@ func (r *reports) wait(t *testing.T, want string) {
 
 func (r *reports) count() int { r.mu.Lock(); defer r.mu.Unlock(); return len(r.got) }
 
+func create(t *testing.T, cs *fake.Clientset, o any) {
+	t.Helper()
+	ctx := context.Background()
+	var err error
+	switch o := o.(type) {
+	case *corev1.Namespace:
+		_, err = cs.CoreV1().Namespaces().Create(ctx, o, metav1.CreateOptions{})
+	case *corev1.ConfigMap:
+		_, err = cs.CoreV1().ConfigMaps(o.Namespace).Create(ctx, o, metav1.CreateOptions{})
+	case *admissionv1.ValidatingAdmissionPolicy:
+		_, err = cs.AdmissionregistrationV1().ValidatingAdmissionPolicies().Create(ctx, o, metav1.CreateOptions{})
+	case *admissionv1.ValidatingAdmissionPolicyBinding:
+		_, err = cs.AdmissionregistrationV1().ValidatingAdmissionPolicyBindings().Create(ctx, o, metav1.CreateOptions{})
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func start(t *testing.T, objs ...any) (*fake.Clientset, *reports) {
 	t.Helper()
 	cs := fake.NewClientset()
-	ctx := context.Background()
 	for _, o := range objs {
-		var err error
-		switch o := o.(type) {
-		case *corev1.Namespace:
-			_, err = cs.CoreV1().Namespaces().Create(ctx, o, metav1.CreateOptions{})
-		case *corev1.ConfigMap:
-			_, err = cs.CoreV1().ConfigMaps(o.Namespace).Create(ctx, o, metav1.CreateOptions{})
-		case *admissionv1.ValidatingAdmissionPolicy:
-			_, err = cs.AdmissionregistrationV1().ValidatingAdmissionPolicies().Create(ctx, o, metav1.CreateOptions{})
-		case *admissionv1.ValidatingAdmissionPolicyBinding:
-			_, err = cs.AdmissionregistrationV1().ValidatingAdmissionPolicyBindings().Create(ctx, o, metav1.CreateOptions{})
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		create(t, cs, o)
 	}
-	r := &reports{}
-	w := &Watcher{Client: cs, Namespace: "ostiara-system", Report: r.add, Log: slog.New(slog.DiscardHandler)}
-	runCtx, cancel := context.WithCancel(ctx)
-	t.Cleanup(cancel)
-	go w.Run(runCtx)
+	r, _ := watch(t, cs)
 	return cs, r
 }
 
@@ -74,6 +74,7 @@ func healthy() []any {
 		&admissionv1.ValidatingAdmissionPolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: BlockPolicy, Generation: 1},
 			Spec: admissionv1.ValidatingAdmissionPolicyBindingSpec{ValidationActions: []admissionv1.ValidationAction{admissionv1.Deny}}},
 		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: ParamsName, Namespace: "ostiara-system"}, Data: map[string]string{"exemptUsers": ""}},
+		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: StateName, Namespace: "ostiara-system"}},
 	}
 }
 
