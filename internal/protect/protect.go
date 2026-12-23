@@ -50,7 +50,7 @@ type Watcher struct {
 }
 
 // Run watches until ctx ends. Once caught up it also reports what's already wrong: a missing
-// block policy or binding, or break-glass left open.
+// block policy or binding, break-glass left open, or anything changed since a broker last watched.
 func (w *Watcher) Run(ctx context.Context) error {
 	all := informers.NewSharedInformerFactory(w.Client, 10*time.Minute)
 	own := informers.NewSharedInformerFactoryWithOptions(w.Client, 10*time.Minute, informers.WithNamespace(w.Namespace),
@@ -60,6 +60,15 @@ func (w *Watcher) Run(ctx context.Context) error {
 	policies := all.Admissionregistration().V1().ValidatingAdmissionPolicies().Informer()
 	bindings := all.Admissionregistration().V1().ValidatingAdmissionPolicyBindings().Informer()
 	params := own.Core().V1().ConfigMaps().Informer()
+
+	changed := make(chan struct{}, 1)
+	signal := func() {
+		select {
+		case changed <- struct{}{}:
+		default:
+		}
+	}
+	kick := cache.ResourceEventHandlerFuncs{AddFunc: func(any) { signal() }, UpdateFunc: func(any, any) { signal() }, DeleteFunc: func(any) { signal() }}
 
 	for _, h := range []struct {
 		inf cache.SharedIndexInformer
@@ -73,6 +82,9 @@ func (w *Watcher) Run(ctx context.Context) error {
 		if _, err := h.inf.AddEventHandler(h.fn); err != nil {
 			return err
 		}
+		if _, err := h.inf.AddEventHandler(kick); err != nil {
+			return err
+		}
 	}
 	all.Start(ctx.Done())
 	own.Start(ctx.Done())
@@ -83,7 +95,7 @@ func (w *Watcher) Run(ctx context.Context) error {
 	}
 	own.WaitForCacheSync(ctx.Done())
 	w.checkNow(policies, bindings, params)
-	<-ctx.Done()
+	w.keepState(ctx, stores{namespaces.GetStore(), policies.GetStore(), bindings.GetStore(), params.GetStore(), w.Namespace}, changed)
 	return nil
 }
 
