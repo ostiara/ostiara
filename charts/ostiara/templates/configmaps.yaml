@@ -26,3 +26,12 @@ kind: ConfigMap
 metadata:
   name: ostiara-chat-links
   labels: {{- include "ostiara.labels" . | nindent 4 }}
+{{- if .Values.enforce.enabled }}
+---
+# The protection as the broker last saw it; only the broker writes it (admission policy).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ostiara-protection-state
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+{{- end }}
