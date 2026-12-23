@@ -30,6 +30,8 @@ func TestProtectionChanged(t *testing.T) {
 		objLine("someone-elses", "delete", "validatingadmissionpolicies", "", "kyverno-x", "", 200),
 		objLine("policy-created", "create", "validatingadmissionpolicies", "", "ostiara-block-direct-access", "", 201),
 		objLine("break-glass", "patch", "configmaps", "ostiara-system", "ostiara-admission", "", 200),
+		objLine("state-edited", "delete", "configmaps", "ostiara-system", "ostiara-protection-state", "", 200),
+		strings.Replace(objLine("state-saved", "update", "configmaps", "ostiara-system", "ostiara-protection-state", "", 200), `"admin"`, `"`+broker+`"`, 1),
 		objLine("other-cm", "patch", "configmaps", "ostiara-system", "ostiara-connect", "", 200),
 	}, "\n")
 	findings, err := Check(strings.NewReader(k8s), strings.NewReader(""), CheckOptions{BrokerUser: broker, Window: time.Second})
@@ -43,13 +45,13 @@ func TestProtectionChanged(t *testing.T) {
 		}
 		got[f.AuditID] = f
 	}
-	for _, id := range []string{"label-removed", "label-false", "json-patch", "policy-deleted", "binding-patched", "break-glass"} {
+	for _, id := range []string{"label-removed", "label-false", "json-patch", "policy-deleted", "binding-patched", "break-glass", "state-edited"} {
 		if _, ok := got[id]; !ok {
 			t.Errorf("missing %s", id)
 		}
 	}
-	if len(got) != 6 {
-		t.Errorf("want 6 findings, got %d: %v", len(got), got)
+	if len(got) != 7 {
+		t.Errorf("want 7 findings, got %d: %v", len(got), got)
 	}
 	if f := got["label-removed"]; f.Target() != "namespaces/payments" || f.Subresource != "patch: removed label ostiara.io/enforce" || f.User != "admin" {
 		t.Errorf("label-removed: %+v target %s", f, f.Target())
