@@ -91,7 +91,7 @@ func Check(k8sLog, ostiaraLog io.Reader, opts CheckOptions) ([]Finding, error) {
 	var changes []Finding
 	changed := map[string]bool{}
 	err = eachK8sEvent(k8sLog, func(e k8sEvent) {
-		if f, ok := protectionChange(e); ok && !changed[e.AuditID] {
+		if f, ok := protectionChange(e, opts.BrokerUser); ok && !changed[e.AuditID] {
 			changed[e.AuditID] = true
 			changes = append(changes, f)
 			return
@@ -158,9 +158,10 @@ func podAccess(e k8sEvent) (Finding, bool) {
 
 // protectionChange recognises a change that weakens ostiara's protection: the enforce label
 // removed or changed on a namespace, an ostiara admission policy or binding changed or deleted,
-// or the break-glass ConfigMap changed. Seeing the label needs the request body, so namespaces
-// must be logged at level Request (deploy/audit-policy.yaml; GKE logs it anyway).
-func protectionChange(e k8sEvent) (Finding, bool) {
+// the break-glass ConfigMap changed, or the broker's saved state changed by anyone else. Seeing
+// the label needs the request body, so namespaces must be logged at level Request
+// (deploy/audit-policy.yaml; GKE logs it anyway).
+func protectionChange(e k8sEvent, brokerUser string) (Finding, bool) {
 	r := e.ObjectRef
 	if r == nil || r.Subresource != "" || (e.Verb != "update" && e.Verb != "patch" && e.Verb != "delete") {
 		return Finding{}, false
@@ -174,7 +175,7 @@ func protectionChange(e k8sEvent) (Finding, bool) {
 	case "validatingadmissionpolicies", "validatingadmissionpolicybindings":
 		return f, strings.HasPrefix(r.Name, "ostiara-")
 	case "configmaps":
-		return f, r.Name == "ostiara-admission"
+		return f, r.Name == "ostiara-admission" || r.Name == "ostiara-protection-state" && e.User.Username != brokerUser
 	case "namespaces":
 		if e.Verb == "delete" {
 			return Finding{}, false

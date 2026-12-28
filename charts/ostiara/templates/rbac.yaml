@@ -162,7 +162,8 @@ subjects:
 {{- if .Values.enforce.enabled }}
 ---
 # Watching ostiara's own protection (-watch-protection): enforced namespaces' labels, ostiara's
-# admission policies and bindings, and break-glass. Read-only; one replica at a time holds the lease.
+# admission policies and bindings, and break-glass. It writes only its own state; one replica at a
+# time holds the lease.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -196,6 +197,10 @@ rules:
     resources: ["configmaps"]
     resourceNames: ["ostiara-admission"]
     verbs: ["get", "list", "watch"]
+  - apiGroups: [""] # what the last watcher saw; the manifests create it empty
+    resources: ["configmaps"]
+    resourceNames: ["ostiara-protection-state"]
+    verbs: ["get", "update"]
   - apiGroups: ["coordination.k8s.io"]
     resources: ["leases"]
     resourceNames: ["ostiara-protection"]

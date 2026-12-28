@@ -138,9 +138,10 @@ from cron or CI and alert on failure:
   That is either break-glass (below) or someone who still has rights they shouldn't.
 - **`protection-changed`**: someone took `ostiara.io/enforce` off a namespace or set it to
   anything but `true`, changed or deleted one of ostiara's admission policies or bindings
-  (`ostiara-*`), or changed the break-glass ConfigMap. An upgrade shows up here too; anything
-  else deserves a look. Seeing the label needs the request body: the audit policy in
-  `deploy/audit-policy.yaml` logs namespace changes at level `Request`, and GKE logs them anyway.
+  (`ostiara-*`), changed the break-glass ConfigMap, or touched the broker's own
+  `ostiara-protection-state`. An upgrade shows up here too; anything else deserves a look.
+  Seeing the label needs the request body: the audit policy in `deploy/audit-policy.yaml` logs
+  namespace changes at level `Request`, and GKE logs them anyway.
 
 Limits: the check trusts ostiara's own log for the approvals, so a fully compromised broker
 process could forge matching lines. It catches the more likely case of the broker's token
@@ -195,10 +196,18 @@ someone allowed to delete admission policies. ostiara makes sure it can't happen
   the block policy or its binding missing, or break-glass left open. A watch can't say who made a
   change, only sometimes the tool (`kubectl-patch`, `helm`); the Kubernetes audit log says who,
   and `ostiara audit check` lists it as `protection-changed`.
+- **Stopping the broker first doesn't hide a change.** The broker keeps what it last saw in ConfigMap
+  `ostiara-protection-state`, which the admission policy lets only the broker write. When a broker
+  starts watching, it posts what's different: a namespace that lost its label, or a policy, binding
+  or break-glass changed or deleted `while no broker was watching`. It can't see a label that was
+  removed and put back in the meantime; `ostiara audit check` can. The first start after an install
+  or upgrade has nothing to compare with.
 - **What still gets through.** An admin who deletes the broker, or its access to watch, before
-  anything else stops the alerts too; that gap shows up as missing alerts, and in
-  `ostiara audit check`. So keep standing cluster-admin rights to a few people, grant them just in
-  time where your cloud allows, and ship both audit logs off the cluster as they're written.
+  anything else stops the alerts until a broker is back. Deleting `ostiara-protection-state` too
+  loses the comparison: the broker posts that it's missing, but can't tell if it was recreated
+  empty. `ostiara audit check` lists that deletion too. So keep standing cluster-admin rights to a
+  few people, grant them just in time where your cloud allows, and ship both audit logs off the
+  cluster as they're written.
 
 ## 6. Alerts within seconds on direct access
 
