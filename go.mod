@@ -3,7 +3,7 @@ module github.com/ostiara/ostiara
 go 1.26.0
 
 require (
-	github.com/anthropics/anthropic-sdk-go/v2 v2.23.0
+	github.com/anthropics/anthropic-sdk-go/v2 v2.27.0
 	github.com/gorilla/websocket v1.5.4-0.20250319132907-e064f32e3674
 	gocloud.dev v0.50.0
 	golang.org/x/oauth2 v0.38.0
