@@ -166,15 +166,17 @@ func (s *Server) attach(w http.ResponseWriter, r *http.Request) {
 		_ = conn.SendJSON(wire.ChanExit, wire.Exit{Code: 1, Error: "audit log unavailable; refusing to open an unlogged session"})
 		return
 	}
+	command, ended := s.traceShell(sess, user)
 	start := time.Now()
 
 	err = kube.Stream(ctx, s.clientset, s.config, kube.Target{
 		Namespace: sess.Namespace,
 		Pod:       sess.Pod,
 		Container: sess.Container,
-		Command:   sess.Command,
+		Command:   command,
 		TTY:       sess.TTY,
 	}, streams)
+	ended()
 
 	for _, r := range redactors {
 		r.Flush()
@@ -195,19 +197,19 @@ func (s *Server) attach(w http.ResponseWriter, r *http.Request) {
 		exit.Error = err.Error()
 	}
 
-	ended := audit.ForSession(audit.Ended, sess)
-	ended.Actor = user
-	ended.ExitCode = &exit.Code
-	ended.Duration = time.Since(start).Round(time.Millisecond).String()
-	ended.Error = exit.Error
+	end := audit.ForSession(audit.Ended, sess)
+	end.Actor = user
+	end.ExitCode = &exit.Code
+	end.Duration = time.Since(start).Round(time.Millisecond).String()
+	end.Error = exit.Error
 	if rec != nil {
 		result, err := rec.Close()
 		if err != nil {
 			s.log.Error("session recording incomplete", "id", sess.ID, "err", err)
 		}
-		ended.Recording = &result
+		end.Recording = &result
 	}
-	s.record(ended)
+	s.record(end)
 	if rec != nil && s.recordings.Bucket != nil {
 		go s.ship(sess.ID)
 	}

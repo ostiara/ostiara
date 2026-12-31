@@ -26,6 +26,7 @@ import (
 	"github.com/ostiara/ostiara/internal/kube"
 	"github.com/ostiara/ostiara/internal/notify"
 	"github.com/ostiara/ostiara/internal/recording"
+	"github.com/ostiara/ostiara/internal/trace"
 )
 
 // runBroker serves the broker API until interrupted.
@@ -39,6 +40,9 @@ func runBroker(args []string) error {
 	tlsKey := fs.String("tls-key", "", "TLS private key file (PEM)")
 	auditPath := fs.String("audit-log", "-", "where to append audit events as JSON lines: - for stdout, or a file path")
 	recordingsDir := fs.String("recordings-dir", "", "record every exec session into this directory (asciicast files); empty means off")
+	tetragonNS := fs.String("tetragon-namespace", "", "record what each shell actually runs in the audit log, from the Tetragon pods in this namespace (docs/audit.md); empty means off")
+	tetragonSelector := fs.String("tetragon-selector", "app.kubernetes.io/name=tetragon", "label selector for the Tetragon pods, one per node")
+	tetragonContainer := fs.String("tetragon-container", "export-stdout", "the container in them that logs its events as JSON")
 	recordInput := fs.Bool("record-input", false, "also record keystrokes, which can include passwords typed at prompts that don't echo")
 	notifyDetail := fs.String("notify-detail", "full", "chat messages: full, or minimal (no pods, commands or reasons)")
 	policyFile := fs.String("policy-file", "", "approval rules per namespace (YAML); empty means one approval from anyone but the requester")
@@ -144,6 +148,9 @@ func runBroker(args []string) error {
 	brokerSrv, err := newBrokerServer(store, auth, clientset, config, logger, auditLog, notifier, recordings, *recordInput).WithActions(*actionsFile)
 	if err != nil {
 		return err
+	}
+	if *tetragonNS != "" {
+		brokerSrv.WithTracing(&trace.Tetragon{Client: clientset, Namespace: *tetragonNS, Selector: *tetragonSelector, Container: *tetragonContainer})
 	}
 	brokerSrv.WithReplicas(*replicaName, peers)
 	if slackApp != nil && slackApp.Buttons {

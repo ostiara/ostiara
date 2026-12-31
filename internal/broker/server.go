@@ -24,6 +24,7 @@ import (
 	"github.com/ostiara/ostiara/internal/notify"
 	"github.com/ostiara/ostiara/internal/policy"
 	"github.com/ostiara/ostiara/internal/recording"
+	"github.com/ostiara/ostiara/internal/trace"
 )
 
 // Server is the broker's HTTP API.
@@ -43,6 +44,7 @@ type Server struct {
 
 	recordings  *recording.Store // nil: sessions aren't recorded
 	recordInput bool
+	tracer      *trace.Tetragon            // nil: what shells run isn't recorded
 	actions     *reloader[actions.Catalog] // nil: the built-in defaults
 	policy      *reloader[policy.Policy]   // nil: one approval from anyone else
 
@@ -51,6 +53,7 @@ type Server struct {
 
 	shipping    sync.Map        // recordings being shipped to the bucket now
 	streams     atomic.Int64    // shells and port-forward connections open now
+	traces      atomic.Int64    // shells whose commands are still coming in
 	streamCtx   context.Context // cancelled when a drain runs out of time
 	stopStreams context.CancelFunc
 }
@@ -78,12 +81,12 @@ func (s *Server) WithReplicas(self string, peers *Peers) *Server {
 // rest. Call it once the HTTP server has stopped accepting requests. It reports how many it cut.
 func (s *Server) Drain(timeout time.Duration) int64 {
 	deadline := time.Now().Add(timeout)
-	for s.streams.Load() > 0 && time.Now().Before(deadline) {
+	for s.streams.Load()+s.traces.Load() > 0 && time.Now().Before(deadline) {
 		time.Sleep(200 * time.Millisecond)
 	}
 	cut := s.streams.Load()
 	s.stopStreams()
-	for wait := time.Now().Add(5 * time.Second); s.streams.Load() > 0 && time.Now().Before(wait); {
+	for wait := time.Now().Add(5 * time.Second); s.streams.Load()+s.traces.Load() > 0 && time.Now().Before(wait); {
 		time.Sleep(50 * time.Millisecond) // let the cut ones write their audit events
 	}
 	return cut

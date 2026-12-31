@@ -39,6 +39,9 @@ const (
 	CommandDenied   = "command.denied"   // …was stopped by a rule, an approver, or no answer in time
 	CommandApproved = "command.approved" // …needed another approval, got it, and ran
 
+	CommandRan    = "command.ran"            // a program a traced shell started, itself or through a script
+	RanIncomplete = "command.ran_incomplete" // …some may be missing, and why
+
 	ChatLinked   = "chat.linked"   // a chat account now approves as this Kubernetes user
 	ChatUnlinked = "chat.unlinked" // …and no longer does
 )
@@ -81,6 +84,9 @@ type Event struct {
 	Tool   string `json:"tool,omitempty"`   // protection.changed: the field manager of the last write, when known
 
 	AuditID string `json:"auditID,omitempty"` // access.direct: the Kubernetes audit event
+
+	StartedAt *time.Time `json:"startedAt,omitempty"` // command.ran: when; Time is when it was logged
+	Depth     int        `json:"depth,omitempty"`     // command.ran: 0 the shell, 1 what it started, and so on
 
 	Rule string `json:"rule,omitempty"` // command.*: why a command rule flagged the line
 
