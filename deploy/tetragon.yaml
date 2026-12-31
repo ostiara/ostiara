@@ -1,0 +1,38 @@
+# Optional: record what shells actually ran, from Tetragon (docs/audit.md, section 7).
+# Set the namespaces, then start the broker with -tetragon-namespace=kube-system.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ostiara-broker-tetragon
+  namespace: kube-system # where Tetragon runs
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ostiara-broker-tetragon
+  namespace: kube-system
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: ostiara-broker-tetragon }
+subjects:
+  - { kind: ServiceAccount, name: ostiara-broker, namespace: ostiara-system }
+---
+# One in each namespace ostiara serves: report forks too, so a command sent to the background
+# can be tied to the shell it came from.
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicyNamespaced
+metadata:
+  name: ostiara-forks
+  namespace: demo
+spec:
+  tracepoints:
+    - subsystem: sched
+      event: sched_process_fork
+      args:
+        - { index: 5, type: uint32 } # parent PID
+        - { index: 7, type: uint32 } # child PID

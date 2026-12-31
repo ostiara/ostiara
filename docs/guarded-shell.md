@@ -64,5 +64,6 @@ It narrows risk; it isn't a sandbox. Rules see the text of each line, so they mi
 - **Other ways to do the same thing:** `find / -delete`, a Python one-liner, an API call.
 
 Keep the approval itself meaningful: who may approve, and why the session is open, still
-matter most. For more than patterns, add the optional [classifier](classifier.md) on top of
+matter most. To see afterwards what a script really ran, turn on
+[command tracing](audit.md#7-what-a-shell-actually-ran). For more than patterns, add the optional [classifier](classifier.md) on top of
 these rules.

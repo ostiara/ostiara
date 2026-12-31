@@ -29,7 +29,8 @@ approve their own session or use someone else's, or to view a recording without 
 `recording: {file, bytes, sha256, truncated}`. With a recordings bucket, a `recording.stored`
 event follows once it's uploaded, with `stored: {url, bytes, sha256}`. Every view of one is a
 `recording.viewed` event. A `protection.changed` event records a change to ostiara's own
-protection, with `object`, `change` and, when known, the `tool` that made it (section 5). If the broker
+protection, with `object`, `change` and, when known, the `tool` that made it (section 5). With
+Tetragon, `command.ran` and `command.ran_incomplete` record what a shell actually ran (section 7). If the broker
 can't write `session.attached` or `forward.opened`, it refuses to open the connection.
 
 **Ship it off the pod.** A log line that only lives in the broker pod can be lost on restart
@@ -268,3 +269,58 @@ direct route to a queue the broker reads; run `ostiara audit check` on a schedul
 Like the watch in section 5, this tells you after the fact rather than stopping anyone, and an
 admin can switch it off: a deleted sink or a changed API server flag isn't a Kubernetes object
 the broker can watch. `ostiara audit check` on the exported log still finds every access.
+
+## 7. What a shell actually ran
+
+The typed lines in the log don't show what a script did. With [Tetragon](https://tetragon.io)
+in the cluster, the broker also records every program a shell started, however it was started:
+
+```text
+$ ostiara audit ran ostiara-audit.log
+session cb5ce6ef  alice on demo/demo-pod  "INC-1 cleanup"
+  20:08:33.795  typed  rm -rf /data   (not run)
+  20:08:34.064  typed  sh /tmp/c.sh
+  20:08:34.065    ran    /bin/sh /tmp/c.sh
+  20:08:34.067    ran      /bin/rm -rf /data
+```
+
+Each is a `command.ran` event with the `command`, when it started (`startedAt`) and how deep
+it was (`depth`: 0 is the shell). It only records; nothing is blocked. "Typed" lines appear for
+[guarded shells](guarded-shell.md).
+
+**Turn it on.** Install Tetragon (it runs privileged on every node, which is why this is
+optional), then:
+
+```bash
+helm upgrade ostiara charts/ostiara --reuse-values \
+  --set tetragon.enabled=true --set tetragon.namespace=kube-system
+```
+
+Without Helm, apply [`deploy/tetragon.yaml`](../deploy/tetragon.yaml) and pass
+`-tetragon-namespace`. Either way the broker gets to list pods and read their logs in Tetragon's
+namespace, and Tetragon gets one policy, `ostiara-forks`, in each served namespace. Keep Tetragon's
+default JSON export (its `export-stdout` container), and check that its allow and deny lists let
+your namespaces and `PROCESS_TRACEPOINT` events through. Tested with Tetragon 1.8 on kind.
+
+**How commands are tied to a session.** The broker starts the shell through a small wrapper
+that carries a random, one-time marker, so the Kubernetes audit log shows
+`sh -c 'exec "$@"' ostiara-session=… sh`. While the shell is open, the broker follows the
+events on that pod's node and keeps what descends from the marked process. Two people in one pod
+stay apart, a copied marker is ignored, and going to the background or wiping the environment
+doesn't lose the link.
+
+**When something is missing, the log says so.** A `command.ran_incomplete` event gives the
+reason: Tetragon unreachable or restarted, no fork events, a process left running after the
+shell ended, more than 5000 commands, or a session that didn't start with a shell. The shell
+itself still opens. Some gaps can't be seen from here:
+
+- **Shell built-ins** (`echo x > file`, `cd`, `kill` in most shells) start no program. In a
+  guarded shell the typed line is still logged.
+- **Work handed to something else:** a file the app later runs, a cron job, or a request to
+  another service isn't the shell's own process.
+- **Arguments only:** what a program does inside, such as a Python script's own calls, isn't shown.
+
+**Arguments can hold secrets.** Unlike the typed line, they're recorded after the shell fills in
+variables: `mysql -p$PASS` is logged with the password. Tetragon's `redactionFilters` can mask
+them before the broker reads them. Events reach the log a few seconds late, and up to 35 seconds
+after the shell ends.

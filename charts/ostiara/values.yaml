@@ -99,6 +99,14 @@ audit:
   keySecret: "" # Secret with key=...: signs every audit line (HMAC)
   checkpointInterval: 1m # publish the log's head to the Kubernetes audit log; 0 turns it off
 
+# Record what each shell actually ran, scripts and background commands included, as command.ran
+# audit events, from Tetragon (install it first). Records only; nothing is blocked. Command
+# arguments can hold secrets. See docs/audit.md.
+tetragon:
+  enabled: false
+  namespace: kube-system # where Tetragon runs; the broker may read pod logs there
+  selector: app.kubernetes.io/name=tetragon
+
 # Alert in chat within seconds on a direct exec, attach, port-forward or kubectl debug, one
 # that didn't go through ostiara, from the API server's audit events. See docs/audit.md.
 alerts:

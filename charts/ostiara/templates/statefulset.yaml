@@ -57,6 +57,12 @@ spec:
             - -record-input
             {{- end }}
             {{- end }}
+            {{- with .Values.tetragon }}
+            {{- if .enabled }}
+            - -tetragon-namespace={{ .namespace }}
+            - -tetragon-selector={{ .selector }}
+            {{- end }}
+            {{- end }}
             - -actions-file=/etc/ostiara/actions/actions.yaml
             - -policy-file=/etc/ostiara/policy/policy.yaml
             - -notify-detail={{ .Values.notify.detail }}
