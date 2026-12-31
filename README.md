@@ -60,7 +60,9 @@ see [SECURITY.md](SECURITY.md).
 9. ✅ **Approval rules**: per namespace, who may approve, how many approvers (e.g. two SREs
    for prod), a required ticket, shorter port-forwards, approver sign-in requirements such as
    MFA, and a solo on-call mode that's flagged for review.
-10. Persistent session storage, HA broker.
+10. ✅ **What a shell really ran**: with Tetragon, every program a shell starts, scripts and
+    background commands included, goes in the audit log (optional; records only).
+11. Persistent session storage, HA broker.
 
 ## Layout
 ```
@@ -71,6 +73,7 @@ cmd/ostiara/              the one binary
   cmd_broker.go           runs the broker HTTP server
   terminal.go             raw terminal ⇄ WebSocket
 internal/api/             JSON types shared by CLI and broker
+internal/trace/           ties Tetragon's process events to the shell that started them
 internal/wire/            framing for the live session WebSocket
 internal/broker/          session store (rules), HTTP API, exec proxy
 internal/audit/           audit events, and the check against Kubernetes audit logs
@@ -89,6 +92,7 @@ deploy/admission-policy.yaml  blocks direct pod access except through the broker
 deploy/recordings-viewer.yaml who may watch session recordings
 deploy/actions.yaml       the catalog of predefined actions
 deploy/policy.yaml        approval rules per namespace
+deploy/tetragon.yaml      optional: lets the broker record what shells actually ran
 docs/install.md           installing with Helm on kind, GKE, EKS, AKS
 docs/releasing.md         how releases are built, signed and published
 charts/ostiara/           the Helm chart (values-gke.yaml, values-eks.yaml for clouds)
@@ -266,7 +270,8 @@ checkpoints the broker publishes to the Kubernetes audit log, if the log was rew
 short. `ostiara audit check` compares them with the Kubernetes API audit log and flags any pod
 exec, attach, port-forward or debug container that no approval explains. Fed the API server's
 audit events (an audit webhook, or a GKE log sink to Pub/Sub), the broker also posts each direct
-one to chat within seconds.
+one to chat within seconds. With [Tetragon](https://tetragon.io) in the cluster, it also records
+what each shell actually ran, and `ostiara audit ran` shows that next to what was typed.
 See [docs/audit.md](docs/audit.md), including the break-glass procedure.
 
 ## Who can reach the broker

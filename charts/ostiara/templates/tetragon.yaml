@@ -1,0 +1,43 @@
+{{- if (.Values.tetragon | default dict).enabled }}
+# The broker reads Tetragon's events from its pods' logs.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ostiara-broker-tetragon
+  namespace: {{ .Values.tetragon.namespace }}
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ostiara-broker-tetragon
+  namespace: {{ .Values.tetragon.namespace }}
+  labels: {{- include "ostiara.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: ostiara-broker-tetragon }
+subjects:
+  - { kind: ServiceAccount, name: ostiara-broker, namespace: {{ .Release.Namespace }} }
+{{- range .Values.namespaces }}
+---
+# Report forks too, so a command sent to the background can be tied to the shell it came from.
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicyNamespaced
+metadata:
+  name: ostiara-forks
+  namespace: {{ . }}
+  labels: {{- include "ostiara.labels" $ | nindent 4 }}
+spec:
+  tracepoints:
+    - subsystem: sched
+      event: sched_process_fork
+      args:
+        - { index: 5, type: uint32 } # parent PID
+        - { index: 7, type: uint32 } # child PID
+{{- end }}
+{{- end }}

@@ -25,8 +25,10 @@ func runAudit(args []string) error {
 		return runAuditCheck(args[1:], os.Stdout)
 	case len(args) > 0 && args[0] == "verify":
 		return runAuditVerify(args[1:], os.Stdout)
+	case len(args) > 0 && args[0] == "ran":
+		return runAuditRan(args[1:], os.Stdout)
 	}
-	return errors.New("usage: ostiara audit check -k8s FILE -ostiara FILE | ostiara audit verify [-k8s FILE] FILE")
+	return errors.New("usage: ostiara audit check -k8s FILE -ostiara FILE | ostiara audit verify [-k8s FILE] FILE | ostiara audit ran [-session ID] FILE")
 }
 
 var errTampered = errors.New("the audit log's chain is broken")

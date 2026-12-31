@@ -42,6 +42,8 @@ Usage:
       Show who can still get around ostiara (RBAC, admission policy, platform), as an admin.
   ostiara audit verify FILE
       Check the audit log's hash chain: no line changed, removed or reordered.
+  ostiara audit ran [-session ID] FILE
+      Show what was typed in each shell next to what it actually ran (needs Tetragon).
   ostiara audit check -k8s FILE -ostiara FILE
       Flag every pod exec/attach/port-forward that no ostiara approval explains.
 
